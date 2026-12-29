@@ -70,8 +70,10 @@ function KV({ k, v, mono }) {
   return <div className="kv"><span>{k}</span><b className={mono ? 'mono' : ''}>{v || '—'}</b></div>
 }
 
-export default function RequestDetail() {
-  const { formId } = useParams()
+// printId: shown inside "Print selected" (components/PrintSelected.jsx) instead of the request in the address
+export default function RequestDetail({ printId }) {
+  const params = useParams()
+  const formId = printId || params.formId
   const { user, requests, decide, patchRequest, canCancel, cancelRequest } = useDemo()
   const [cancelOpen, setCancelOpen] = useState(false)
   const [cancelWhy, setCancelWhy] = useState('')

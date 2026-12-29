@@ -423,3 +423,20 @@ textarea.input.auto-grow { resize: none; overflow: hidden; min-height: 44px; lin
 .export-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .export-count { margin: 12px 0 0; }
 @media (max-width: 560px) { .export-grid { grid-template-columns: 1fr; } }
+
+/* ---------- Print selected (29-Dec-26) ---------- */
+.pick-bar { display: flex; align-items: center; gap: 14px; }
+.pick-row { display: flex; align-items: center; }
+.pick-row > a { flex: 1; min-width: 0; }
+.pick-box { display: grid; place-items: center; align-self: stretch; padding: 0 12px 0 4px; cursor: pointer; }
+.pick-box input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
+.pick-table .pick-row { border-top: 1px solid var(--line-2); }
+.pick-table .pick-row > a { border-top: 0; padding-left: 4px; }
+.pick-table .pick-box { padding: 0 10px 0 16px; }
+.pick-table .t-row.th { padding-left: 48px; }
+.print-batch { display: none; }
+@media print {
+  body:has(> .print-batch) > #root { display: none; }
+  .print-batch { display: block; }
+  .print-page + .print-page { break-before: page; }
+}

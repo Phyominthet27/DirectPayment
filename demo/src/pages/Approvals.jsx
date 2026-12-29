@@ -5,6 +5,7 @@ import { useDemo } from '../App'
 import { Empty, Progress, Segmented, StatusPill } from '../components/ui'
 import { AmountTag, HumanCheckPill } from '../components/AiCheck'
 import ExportButton from '../components/ExportButton'
+import PrintBar, { PickBox, usePicked } from '../components/PrintSelected'
 import { KINDS, branchName, fmtDateTime, money, actsOn } from '../data'
 
 const hoursSince = (iso) => (iso ? Math.max(0, Math.round((Date.now() - new Date(iso)) / 36e5)) : 0)
@@ -30,6 +31,7 @@ export default function Approvals() {
   const s = q.trim().toLowerCase()
   const rows = !s ? base : base.filter((r) => `${r.formId} ${r.supplier || ''} ${r.supplierName || ''} ${r.description || ''} ${r.requesterName}
     ${r.principal || ''} ${r.expenseType || ''} ${(r.lines || []).map((l) => `${l.subExpense} ${l.supplier} ${l.principal}`).join(' ')}`.toLowerCase().includes(s))
+  const pick = usePicked(rows)
   const total = pending.reduce((n, r) => n + (r.currency === 'MMK' ? r.amount : 0), 0)
 
   return (
@@ -54,6 +56,8 @@ export default function Approvals() {
       {!rows.length ? (
         <Empty icon={Inbox} title={s ? 'No match' : tab === 'PENDING' ? 'No requests waiting' : 'No requests'} />
       ) : (
+        <>
+        <PrintBar pick={pick} />
         <div className="inbox">
           {rows.map((r) => {
             const step = r.steps.find((x) => x.status === 'PENDING')
@@ -61,7 +65,9 @@ export default function Approvals() {
             const done = mine(r).filter((x) => DECIDED[x.status]).at(-1)       // my latest decision on it
             const waited = hoursSince(step?.assignedAt)
             return (
-              <Link key={r.formId} to={`/requests/${r.formId}`} className={`inbox-card tone-${KINDS[r.kind].tone}`}>
+              <div key={r.formId} className="pick-row">
+              <PickBox pick={pick} formId={r.formId} />
+              <Link to={`/requests/${r.formId}`} className={`inbox-card tone-${KINDS[r.kind].tone}`}>
                 <div className="ib-left"><span className="ib-ch">{SHORT[r.kind]}</span></div>
                 <div className="ib-main">
                   <div className="ib-top"><span className="mono">{r.formId}</span><StatusPill status={r.status} />
@@ -81,9 +87,11 @@ export default function Approvals() {
                 </div>
                 <ChevronRight size={18} className="ib-go" />
               </Link>
+              </div>
             )
           })}
         </div>
+        </>
       )}
     </div>
   )
