@@ -4,15 +4,17 @@ import { ArrowLeft, Ban, Check, Copy, X, Paperclip, Printer, MessageSquare, Spar
 import { useDemo } from '../App'
 import { ChainTimeline, Modal, SearchSelect, Spinner, StatusPill, useToast } from '../components/ui'
 import AiCheckResult, { HumanCheckPill } from '../components/AiCheck'
+import { bankChoices, usePayeeAccounts } from '../lib/payeeBanks'
 import AiProgress from '../components/AiProgress'
 import useStickySide from '../components/useStickySide'
-import { KINDS, branchName, currencyName, daysSince, fmtDateTime, money, invoicePaymentsIn, canStep, glNameOf, leftToPay, usesLines, linesForAi, actsOn, stepRole, hasPart, formInvoiceAmount, invoiceAmountOf, BANKS, needsBankInfo } from '../data'
+import { KINDS, branchName, currencyName, daysSince, fmtDateTime, money, invoicePaymentsIn, canStep, glNameOf, leftToPay, usesLines, linesForAi, actsOn, stepRole, hasPart, formInvoiceAmount, invoiceAmountOf, needsBankInfo } from '../data'
 
 const acctLabel = (bank, acct) => (String(acct || '').startsWith(bank || '\u0000') ? acct : [bank, acct].filter(Boolean).join(' · '))
 
 /* Cashier's bank choice (user 18-Dec-26): our account at the requester's bank may be short, so the Cashier may pay to
    another bank account of the payee. The requester's choice stays as it was; this box shows the Cashier's. */
-function CashierBank({ x, canEdit, onSave }) {
+function CashierBank({ x, supplier, canEdit, onSave }) {
+  const data = usePayeeAccounts(canEdit ? supplier : '')          // the supplier's own accounts (30-Dec-26)
   const [edit, setEdit] = useState(false)
   const [bank, setBank] = useState('')
   const [acct, setAcct] = useState('')
@@ -20,10 +22,12 @@ function CashierBank({ x, canEdit, onSave }) {
   if (edit) {
     return (
       <span className="bank-edit">
-        <SearchSelect value={bank} options={Object.keys(BANKS)} onChange={(b) => { setBank(b); const a = BANKS[b] || []; setAcct(a.length === 1 ? a[0] : '') }} />
-        <SearchSelect value={acct} options={BANKS[bank] || []} disabled={!bank} onChange={setAcct} />
+        <SearchSelect value={bank} options={bankChoices(data).banks} onChange={(b) => { setBank(b); const a = bankChoices(data, b).accts; setAcct(a.length === 1 ? a[0].value : '') }} />
+        <SearchSelect value={acct} options={bankChoices(data, bank).accts} disabled={!bank} onChange={setAcct} />
+        {data.status === 'error' && <span className="field-error">{data.error}</span>}
+        {data.status === 'db' && !bankChoices(data).banks.length && <span className="field-error">No bank account is ready for this supplier.</span>}
         <span className="bank-btns">
-          <button type="button" className="btn soft sm" disabled={!bank || !acct || acct === cur} onClick={() => { onSave(bank, acct); setEdit(false) }}><Check size={14} />Save</button>
+          <button type="button" className="btn soft sm" disabled={!bankChoices(data, bank).accts.some((a) => a.value === acct) || (acct === cur && bank === (x.cashierBank || x.bank))} onClick={() => { onSave(bank, acct); setEdit(false) }}><Check size={14} />Save</button>
           <button type="button" className="btn ghost sm" onClick={() => setEdit(false)}><X size={14} />Cancel</button>
         </span>
       </span>
@@ -229,7 +233,7 @@ export default function RequestDetail({ printId }) {
             {!lines && r.payService && <><KV k="Pay service" v={r.payService} /><KV k="Pay phone no" v={r.payPhone} mono /><KV k="Payee name" v={r.payeeName} /></>}
             {!lines && (r.bank || r.bankAccountNo) && <><KV k="Payee name" v={r.payeeName} />
               <KV k="Payee's bank" v={r.bank} /><KV k="Payee's bank account" v={r.bankAccount || r.bankAccountNo} mono={!r.bankAccount} />
-              {bankBox(r) && <KV k="Cashier's bank account" v={<CashierBank x={r} canEdit={canEditBank} onSave={(b, a) => saveBank(null, b, a)} />} />}</>}
+              {bankBox(r) && <KV k="Cashier's bank account" v={<CashierBank x={r} supplier={r.kind === 'SUPPLIER' ? r.supplier : r.supplierName} canEdit={canEditBank} onSave={(b, a) => saveBank(null, b, a)} />} />}</>}
             <KV k="Currency" v={currencyName(r.currency)} /><KV k="Amount" v={money(r.amount, r.currency)} mono />
             {hasPart(r) && <KV k="Invoice amount" v={money(formInvoiceAmount(r), r.currency)} mono />}
             <KV k="Form number" v={r.formId} mono />
@@ -267,7 +271,7 @@ export default function RequestDetail({ printId }) {
                     <div className="ln-bank">
                       <div className="kv"><span>{bankBox(l) ? "Requester's bank account" : "Payee's bank account"}</span><b>{acctLabel(l.bank, l.bankAccount)}</b></div>
                       {bankBox(l) && <div className="kv cashier"><span>Cashier's bank account</span>
-                        <b><CashierBank x={l} canEdit={canEditBank} onSave={(b, a) => saveBank(i, b, a)} /></b></div>}
+                        <b><CashierBank x={l} supplier={l.supplier} canEdit={canEditBank} onSave={(b, a) => saveBank(i, b, a)} /></b></div>}
                     </div>
                   )}
                   {l.description && <div className="note"><MessageSquare size={15} />{l.description}</div>}

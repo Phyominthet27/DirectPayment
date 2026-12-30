@@ -2,6 +2,7 @@
 // Drafts and Submit into the database: dp.requests, dp.request_lines, dp.files, dp.invoice_payments, dp.ai_checks,
 // then dp.submit_request() makes the form number + dp.steps + dp.history.
 import path from 'node:path'
+import { checkPayeeBanks } from './payeeBanks.mjs'
 
 const REQ_ALL = ['kind', 'office', 'branch_code', 'branch_name', 'expense_for', 'expense_type', 'sub_expense', 'gl_code', 'gl_name',
   'gl_edited', 'payment_for', 'supplier_name', 'principal', 'brand', 'budget_source', 'description', 'currency', 'amount', 'amount_text',
@@ -107,12 +108,16 @@ export const saveDraftDb = (db, p) => inTx(db, async (c) => {
 })
 
 // Submit -> { dbId, formId, steps }. Any problem = nothing is kept (the draft stays as it was).
-export const submitDb = (db, p) => inTx(db, async (c) => submitRow(c, await writeRequest(c, p, p.folder || 'new'), p.request.requester_email))
+export const submitDb = (db, p) => inTx(db, async (c) => {
+  await checkPayeeBanks(c, p.request, p.lines)
+  return submitRow(c, await writeRequest(c, p, p.folder || 'new'), p.request.requester_email)
+})
 
 // Edit (v1.27): back to DRAFT (dp.reopen_request checks nobody acted yet), save the changes, submit again with the same number
 export const editDb = (db, p) => inTx(db, async (c) => {
   const id = Number(p.dbId)
   if (!id) throw new Error('This request is not in the database')
+  await checkPayeeBanks(c, p.request, p.lines)
   await c.query('SELECT dp.reopen_request($1, $2, $3)', [id, p.request.requester_email, p.changes || null])
   return submitRow(c, await writeRequest(c, p, p.folder || 'edit'), p.request.requester_email)
 })
