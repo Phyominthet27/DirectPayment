@@ -4,6 +4,7 @@ import { FileSearch, Search } from 'lucide-react'
 import { useDemo } from '../App'
 import { Empty, Progress, Segmented, StatusPill } from '../components/ui'
 import ExportButton from '../components/ExportButton'
+import PrintBar, { PickBox, usePicked } from '../components/PrintSelected'
 import { KINDS, branchName, daysSince, fmtDate, money, invoicePaymentsIn, leftToPay } from '../data'
 
 export default function MyRequests({ all }) {
@@ -22,6 +23,7 @@ export default function MyRequests({ all }) {
   const inTab = (r, s) => (s === 'ALL' || (s === 'LEFT' ? left.has(r.formId) : r.status === s))
   const list = rows.filter((r) => inTab(r, tab) && (kind === 'ANY' || r.kind === kind) &&
     (!q || `${r.formId} ${r.description} ${r.supplier || ''} ${r.principal || ''} ${r.expenseType || ''} ${r.requesterName}`.toLowerCase().includes(q.toLowerCase())))
+  const pick = usePicked(list)
   const count = (s) => rows.filter((r) => inTab(r, s)).length
 
   return (
@@ -41,7 +43,9 @@ export default function MyRequests({ all }) {
       {!list.length ? (
         <Empty icon={FileSearch} title="No requests" />
       ) : (
-        <div className="card table-card">
+        <>
+        <PrintBar pick={pick} />
+        <div className="card table-card pick-table">
           <div className="t-row th dp-grid">
             <span>Request</span><span>What</span><span>Requester</span><span className="r">Amount</span><span>Progress</span><span>Status</span>
           </div>
@@ -49,7 +53,9 @@ export default function MyRequests({ all }) {
             const pending = r.steps.find((s) => s.status === 'PENDING')
             const rest = left.get(r.formId)
             return (
-              <Link key={r.formId} to={`/requests/${r.formId}`} className="t-row dp-grid">
+              <div key={r.formId} className="pick-row">
+              <PickBox pick={pick} formId={r.formId} />
+              <Link to={`/requests/${r.formId}`} className="t-row dp-grid">
                 <span><b className="mono">{r.formId}</b><small className="muted">{fmtDate(r.submittedAt)} · {daysSince(r.submittedAt)} days</small></span>
                 <span><b><span className={`dot-ch tone-${KINDS[r.kind].tone}`} />{KINDS[r.kind].label}</b>
                   <small className="muted">{r.kind === 'SUPPLIER' ? r.supplier : r.kind === 'MARKETING' ? `${r.principal} · ${r.brand} · ${r.budgetSource}` : [r.expenseType, r.subExpense].filter(Boolean).join(' · ')} · {branchName(r.branch)}</small></span>
@@ -59,9 +65,11 @@ export default function MyRequests({ all }) {
                 <span><StatusPill status={r.status} />
                   {rest && <small className="left-tag">Left {rest[0].left}% · <span className="mono">{rest[0].i.invoice_no}</span>{rest.length > 1 && ` +${rest.length - 1}`}</small>}</span>
               </Link>
+              </div>
             )
           })}
         </div>
+        </>
       )}
     </div>
   )

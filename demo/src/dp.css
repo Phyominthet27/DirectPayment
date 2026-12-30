@@ -423,3 +423,50 @@ textarea.input.auto-grow { resize: none; overflow: hidden; min-height: 44px; lin
 .export-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .export-count { margin: 12px 0 0; }
 @media (max-width: 560px) { .export-grid { grid-template-columns: 1fr; } }
+
+/* ---------- Print selected (29-Dec-26) ---------- */
+.pick-bar { display: flex; align-items: center; gap: 14px; }
+.pick-row { display: flex; align-items: center; }
+.pick-row > a { flex: 1; min-width: 0; }
+.pick-box { display: grid; place-items: center; align-self: stretch; padding: 0 12px 0 4px; cursor: pointer; }
+.pick-box input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
+.pick-table .pick-row { border-top: 1px solid var(--line-2); }
+.pick-table .pick-row > a { border-top: 0; padding-left: 4px; }
+.pick-table .pick-box { padding: 0 10px 0 16px; }
+.pick-table .t-row.th { padding-left: 48px; }
+.print-batch { display: none; }
+@media print {
+  body:has(> .print-batch) > #root { display: none; }
+  .print-batch { display: block; }
+  .print-page + .print-page { break-before: page; }
+}
+
+/* ---------- Compact printout of a request (29-Dec-26): details side by side, less empty space ---------- */
+@media print {
+  @page { size: A4; margin: 10mm; }
+  html, body, #root { height: auto; }
+  body, .shell, .main { background: #fff; }
+  .shell { min-height: 0; }
+  .content { padding: 0; }
+  .detail { display: block; font-size: 12px; line-height: 1.35; zoom: .9; }
+  .detail-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .detail-main > * { grid-column: 1 / -1; }
+  /* nothing checked yet: the short AI check box sits next to Attachments */
+  .detail-main > .card:has(+ #ai-check > p.muted), #ai-check:has(> p.muted) { grid-column: auto; }
+  .detail .card > p { margin: 4px 0 0; }
+  .detail .section-head { margin-bottom: 0; }
+  .detail .card, .detail-hero { box-shadow: none; border-radius: 8px; padding: 10px 14px; }
+  .detail .card { break-inside: avoid; }
+  .detail .card:has(.ln-list) { break-inside: auto; }   /* many sub expenses: may continue on the next page */
+  .ln-card { break-inside: avoid; padding: 8px 12px; }
+  .detail .h3 { margin-bottom: 6px; font-size: 13px; break-after: avoid; }
+  .detail .kv-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 16px; }
+  .detail .kv span { font-size: 10.5px; }
+  .detail .dh-row { flex-wrap: nowrap; margin-top: 0; }
+  .detail-hero h2, .dh-cost b { font-size: 17px; }
+  .builder-side { position: static; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .detail .note { margin-top: 6px; padding: 6px 10px; }
+  .detail .file { padding: 5px 10px; }
+  .detail .tl { padding-bottom: 4px; }
+  .detail .tl-role, .detail .tl-when { display: inline-block; margin-right: 8px; }
+}
