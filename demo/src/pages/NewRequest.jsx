@@ -5,13 +5,15 @@ import BulkLines from '../components/BulkLines'
 import { useDemo } from '../App'
 import { ChainTimeline, Field, Modal, SearchSelect, Segmented, Spinner, useToast } from '../components/ui'
 import AiCheckResult, { aiIssues, compare, issueSummary } from '../components/AiCheck'
+import PayeeBankFields, { SavedWallet, SupplierInput } from '../components/PayeeBank'
+import { NO_PAYEE, usePayeeNames } from '../lib/payeeBanks'
 import DraftsCard from '../components/DraftsCard'
 import { useDbRoute } from '../lib/useDbRoute'
 import { dbPayload, dbSaveDraft, dbSubmit, dbEdit } from '../lib/dbSave'
 import useStickySide from '../components/useStickySide'
 import AiProgress, { AiProgressText } from '../components/AiProgress'
 import { BRANCHES, KINDS, LISTS, amountInWords, branchName, routeFor, expenseForOptions, expenseTypeOptions, kindsFor, money, needsBankInfo,
-  principalOptions, brandOptions, fixedPrincipalOf, BANKS, BANKS_ARE_SAMPLE, requestChecks, newDraftId,
+  principalOptions, brandOptions, fixedPrincipalOf, requestChecks, newDraftId,
   subExpenseOptions, glOf, glNameOf, SUB_EXPENSES_ARE_SAMPLE, invoiceDateCheck, BILL_TO, paidMarks,
   usesLines, emptyLine, linesOf, linesSummary, lineMissing, linesForSave, invoicePaymentsIn, canStep,
   supplierGlOf, SUPPLIER_GL_IS_SAMPLE, supplierTypeOf, SUPPLIER_TYPES_ARE_SAMPLE, billToOf,
@@ -74,6 +76,7 @@ const withLines = (form) => {
 
 export default function NewRequest() {
   const { user, requests, submit, patchRequest, drafts, saveDraft, deleteDraft, canCancel, editRequest } = useDemo()
+  const payees = usePayeeNames()   // suppliers with saved bank accounts (30-Dec-26)
   const toast = useToast()
   const nav = useNavigate()
   const sideRef = useStickySide()
@@ -555,7 +558,7 @@ export default function NewRequest() {
                       onChange={(paymentFor) => { const g = supplierGlOf(paymentFor, f.supplier); set({ paymentFor, glCode: g?.glCode || '', glName: g?.glName || '' }) }} /></Field>
                     <Field label="Supplier name" required>
                       <SearchSelect value={f.supplier} options={LISTS.suppliers} placeholder="Search supplier…" disabled={locked}
-                        onChange={(supplier) => { const g = supplierGlOf(f.paymentFor, supplier); set({ supplier, glCode: g?.glCode || '', glName: g?.glName || '' }) }} />
+                        onChange={(supplier) => { const g = supplierGlOf(f.paymentFor, supplier); set({ supplier, glCode: g?.glCode || '', glName: g?.glName || '', ...(payees.db && supplier !== f.supplier && NO_PAYEE) }) }} />
                     </Field>
                     {/* Local / Import: from the supplier list; decides the Account check person (07-Dec-26) */}
                     <Field label="Supplier type" hint={f.supplier && supplierTypeOf(f.supplier) && SUPPLIER_TYPES_ARE_SAMPLE ? 'Sample list' : null}>
@@ -666,7 +669,7 @@ export default function NewRequest() {
             {usesLines(f.kind) ? (
               <Section n="3" title="Sub expenses"
                 aside={!locked && <button type="button" className="btn soft" onClick={() => setBulkOpen(true)}><FileSpreadsheet size={16} />Bulk upload</button>}>
-                <SubExpenseLines f={f} lines={f.lines || []} onChange={setLines} onAmountBlur={autoCheck} infos={lineInfo} locked={locked} />
+                <SubExpenseLines f={f} lines={f.lines || []} onChange={setLines} onAmountBlur={autoCheck} infos={lineInfo} locked={locked} payees={payees} />
                 <BulkLines open={bulkOpen} onClose={() => setBulkOpen(false)} f={f} lines={f.lines || []}
                   onAdd={(all, header) => {   // header: Expense for + type typed in the Excel (the form had none yet)
                     const ls = all.length ? all : [emptyLine(null, { branch: f.branch })]
@@ -697,21 +700,11 @@ export default function NewRequest() {
                 {needsBankInfo(f.kind, f.branch, f.paymentType) && (
                   <>
                     <div className="span3 subhead">Payee bank details</div>
-                    <Field label="Payee name" required>
-                      <input className="input" value={f.payeeName} onChange={(e) => set({ payeeName: e.target.value })} />
-                    </Field>
-                    <Field label="Payee's bank" required hint={BANKS_ARE_SAMPLE ? 'Sample list' : null}>
-                      <SearchSelect value={f.bank} options={Object.keys(BANKS)} placeholder="Choose bank…"
-                        onChange={(bank) => { const a = BANKS[bank] || []; set({ bank, bankAccount: a.length === 1 ? a[0] : '' }) }} />
-                    </Field>
-                    <Field label="Payee's bank account" required>
-                      <SearchSelect value={f.bankAccount} disabled={!f.bank} options={BANKS[f.bank] || []}
-                        placeholder={f.bank ? 'Choose account…' : 'Choose the bank first'} onChange={(bankAccount) => set({ bankAccount })} />
-                    </Field>
+                    <PayeeBankFields value={f} supplier={isSup ? f.supplier : f.supplierName} onChange={set} />
                   </>
                 )}
                 {/* Payee for Payment type "Pay" (mobile wallet, 07-Dec-26) */}
-                {needsPayInfo(f.paymentType) && <PayFields value={f} onChange={set} />}
+                {needsPayInfo(f.paymentType) && <PayFields value={f} supplier={isSup ? f.supplier : f.supplierName} onChange={set} />}
               </div>
             </Section>
             )}
@@ -875,7 +868,7 @@ export default function NewRequest() {
 /* Sub-expense lines (Supporting form, user 02-Dec-26). Each line is one full record:
    Sub expense -> GL (fills itself, can be changed), Supplier, Amount, Currency, Payment type,
    payee bank (Bank Transfer / Cheque), Description, Amount in words. Total = sum of the lines. */
-function SubExpenseLines({ f, lines, onChange, onAmountBlur, infos = [], locked = false }) {
+function SubExpenseLines({ f, lines, onChange, onAmountBlur, infos = [], locked = false, payees }) {
   const subs = subExpenseOptions(f.expenseFor, f.expenseType)
   const noSubs = !!f.expenseType && subs.length === 0
   const put = (i, p) => onChange(lines.map((l, k) => (k === i ? withPayNow({ ...l, ...p }) : l)))
@@ -943,7 +936,8 @@ function SubExpenseLines({ f, lines, onChange, onAmountBlur, infos = [], locked 
                 ) : <div className="input readonly mono">{l.glCode || '—'}</div>}
               </Field>
               <Field label="Supplier" required>
-                <input className="input" value={l.supplier} readOnly={locked} onChange={(e) => put(i, { supplier: e.target.value.replace(/;/g, ',') })} placeholder="Shop / company on the invoice" />
+                <SupplierInput names={payees.names} value={l.supplier} readOnly={locked} placeholder="Shop / company on the invoice"
+                  onChange={(e) => put(i, { supplier: e.target.value.replace(/;/g, ','), ...(payees.db && NO_PAYEE) })} />
               </Field>
               <AmountBox value={l} onChange={(p) => put(i, p)} onBlur={onAmountBlur} />
               <PayPart value={l} info={infos[i] || null} onChange={(p) => put(i, p)} />
@@ -955,22 +949,8 @@ function SubExpenseLines({ f, lines, onChange, onAmountBlur, infos = [], locked 
                 <SearchSelect value={l.paymentType} options={LISTS.paymentType}
                   onChange={(paymentType) => put(i, { paymentType, ...clearPayee(f.kind, f.branch, paymentType) })} />
               </Field>
-              {needsPayInfo(l.paymentType) && <PayFields value={l} onChange={(p) => put(i, p)} />}
-              {bankInfo && (
-                <>
-                  <Field label="Payee name" required>
-                    <input className="input" value={l.payeeName} onChange={(e) => put(i, { payeeName: e.target.value })} />
-                  </Field>
-                  <Field label="Payee's bank" required hint={BANKS_ARE_SAMPLE ? 'Sample list' : null}>
-                    <SearchSelect value={l.bank} options={Object.keys(BANKS)} placeholder="Choose bank…"
-                      onChange={(bank) => { const a = BANKS[bank] || []; put(i, { bank, bankAccount: a.length === 1 ? a[0] : '' }) }} />
-                  </Field>
-                  <Field label="Payee's bank account" required>
-                    <SearchSelect value={l.bankAccount} disabled={!l.bank} options={BANKS[l.bank] || []}
-                      placeholder={l.bank ? 'Choose account…' : 'Choose the bank first'} onChange={(bankAccount) => put(i, { bankAccount })} />
-                  </Field>
-                </>
-              )}
+              {needsPayInfo(l.paymentType) && <PayFields value={l} supplier={l.supplier} onChange={(p) => put(i, p)} />}
+              {bankInfo && <PayeeBankFields value={l} supplier={l.supplier} onChange={(p) => put(i, p)} />}
               <Field label="Amount (in words)" className="span3">
                 <div className="input readonly">{words || '—'}</div>
               </Field>
@@ -1112,11 +1092,12 @@ function withPct(next, pct, total) {
 
 /* Payment type "Pay" (mobile wallet, user 07-Dec-26): Pay service (KBZPay, WavePay, CB Pay, AYA Pay ...),
    Pay phone no (Myanmar mobile, checked) and Payee name. value / onChange = the line or the form. */
-function PayFields({ value, onChange }) {
+function PayFields({ value, supplier, onChange }) {
   const phone = value.payPhone || ''
   const badPhone = phone.trim() !== '' && !isMyanmarMobile(phone)
   return (
     <>
+      <SavedWallet value={value} supplier={supplier} onChange={onChange} />
       <Field label="Pay service" required>
         <SearchSelect value={value.payService || ''} placeholder="KBZPay, WavePay…" onChange={(payService) => onChange({ payService })}
           options={LISTS.payService.map((v) => ({ value: v, label: v, meta: v === 'KBZPay' ? 'KPay' : '' }))} />

@@ -12,6 +12,7 @@
 import { useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ClipboardPaste, Download, FileSpreadsheet, XCircle } from 'lucide-react'
 import { Modal, Segmented } from './ui'
+import { fetchAccounts, holderOf } from '../lib/payeeBanks'
 import { readXlsx, writeXlsx, download } from '../lib/xlsx'
 import { BANKS, BRANCHES, LISTS, brandOptions, emptyLine, expenseTypeOptions, fixedPrincipalOf, money, needsBankInfo,
   principalOptions, subExpenseOptions, needsPayInfo, isMyanmarMobile, cleanPhone } from '../data'
@@ -54,8 +55,10 @@ function toRecords(rows) {
   return out
 }
 
-/* one record -> { status: ok | warn | bad, notes: [], line } */
-function checkRecord(f, rec, currency) {
+const oneSpace = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
+/* accounts = the suppliers' accounts from the database (null = no database, sample list)
+   one record -> { status: ok | warn | bad, notes: [], line } */
+function checkRecord(f, rec, currency, accounts) {
   const c = rec.cells, bad = [], warn = []
   const isMkt = f.kind === 'MARKETING'
   const line = { ...emptyLine(null, { branch: f.branch }) }
@@ -110,7 +113,21 @@ function checkRecord(f, rec, currency) {
   if (line.currency !== currency) bad.push(`Currency ${line.currency}: the other lines are in ${currency}`)
   const pt = findIn(LISTS.paymentType, c.paymentType)
   if (!c.paymentType) bad.push('Payment type is empty'); else if (!pt) bad.push(`Payment type “${c.paymentType}” not found`); else line.paymentType = pt
-  if (pt && needsBankInfo(f.kind, f.branch, pt)) {
+  if (pt && needsBankInfo(f.kind, f.branch, pt) && accounts) {   // 30-Dec-26: only the supplier's own accounts
+    const own = accounts.filter((a) => a.type === 'BANK' && oneSpace(a.supplier) === oneSpace(line.supplier))
+    const bank = own.map((a) => a.bank).find((b) => [norm(b), norm(b).replace(/bank$/, '')].includes(norm(c.bank)))   // "KBZ" = "KBZ Bank"
+    const no = String(c.bankAccount || '').replace(/\D/g, '')
+    const acc = bank && no && own.find((a) => a.bank === bank && a.accountNo === no)
+    if (line.supplier && !own.length) bad.push(`No bank account is ready for “${line.supplier}”`)
+    else if (!bank) bad.push(c.bank ? `“${c.bank}” is not a bank of ${line.supplier}` : "Payee's bank is empty")
+    else if (!acc) bad.push(c.bankAccount ? `Account “${c.bankAccount}” is not a ${bank} account of ${line.supplier}` : "Payee's bank account is empty")
+    else {
+      const holder = holderOf(own, bank, no)
+      line.bank = bank; line.bankAccount = no; line.payeeName = holder || c.payeeName || ''
+      if (!line.payeeName) bad.push('Payee name is empty')
+      else if (holder && c.payeeName && norm(c.payeeName) !== norm(holder)) warn.push(`Payee name is the account holder: ${holder}`)
+    }
+  } else if (pt && needsBankInfo(f.kind, f.branch, pt)) {
     const bank = findIn(Object.keys(BANKS), c.bank)
     const acc = bank && (BANKS[bank].find((a) => norm(a) === norm(c.bankAccount)) || BANKS[bank].find((a) => c.bankAccount && norm(a).endsWith(norm(c.bankAccount))))
     if (!c.payeeName) bad.push('Payee name is empty'); else line.payeeName = c.payeeName
@@ -155,14 +172,17 @@ export default function BulkLines({ open, onClose, f, lines, onAdd }) {
   const currency = existing[0]?.currency || lines[0]?.currency || 'MMK'
 
   const template = () => download(templateBlob(), `Sub expenses - ${f.kind === 'MARKETING' ? 'Marketing' : 'Supporting'}.xlsx`)
-  const check = (rows) => {
+  const check = async (rows) => {
     const records = toRecords(rows)
     if (!records.length) { setRes({ error: 'No rows found. Use the template’s columns.' }); return }
+    let accounts
+    try { accounts = await fetchAccounts(records.map((r) => String(r.cells.supplier || '').replace(/;/g, ','))) }
+    catch (e) { setRes({ error: e.message }); return }
     // the request's Expense for + type: the form's when chosen, else the first good row's
     const ctx = f.expenseFor && f.expenseType ? { bu: f.expenseFor, type: f.expenseType, fromForm: true } : {}
     const items = records.map((r) => {
       const t = rowType(f, r.cells, ctx)
-      const x = checkRecord({ ...f, expenseFor: t.bu || '', expenseType: t.type || '' }, r, currency)
+      const x = checkRecord({ ...f, expenseFor: t.bu || '', expenseType: t.type || '' }, r, currency, accounts)
       if (t.error) { x.status = 'bad'; x.notes = [t.error] }   // the other checks need a valid Expense for + type
       else if (!ctx.type) { ctx.bu = t.bu; ctx.type = t.type }
       return x
@@ -173,7 +193,7 @@ export default function BulkLines({ open, onClose, f, lines, onAdd }) {
     try {
       const book = await readXlsx(file)
       const name = Object.keys(book).find((n) => normTitle(n) === normTitle(SHEET)) || Object.keys(book)[0]
-      check(book[name] || [])
+      await check(book[name] || [])
     } catch (e) { setRes({ error: e.message }) }
   }
   const good = (res?.items || []).filter((x) => x.status !== 'bad')

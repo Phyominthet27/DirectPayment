@@ -11,6 +11,7 @@ Run these in database **processapproval**, in this order (pgAdmin, DBeaver or ps
 | `01d_dp_upgrade_v127.sql` | Only if v1.26 was already run: Edit request (`dp.reopen_request`; `dp.submit_request` keeps the form number). |
 | `01e_dp_upgrade_v128.sql` | Only if v1.27 was already run: Bill to for PG = "Pahtama Group". |
 | `01f_dp_upgrade_v129.sql` | Only if v1.28 was already run: Principal + Brand optional on Supporting lines; Cashier may change the payee bank (`dp.change_line_bank` / `dp.change_request_bank`). |
+| `01g_dp_upgrade_v130.sql` | Every database, new ones too, after the files above: supplier bank accounts (`dp.payee_banks` per supplier, `dp.payee_contacts`). Run it **before** the website that needs it. |
 | `02_dp_starting_data.sql` | Lists, amount tiers, approvers, branches, suppliers, approval rules. Can be run again; requests are not touched. |
 | `03_dp_check_routes.sql` | Read-only check: `dp.route_preview()` vs the demo's routes. The last result must say **mismatches = 0**. |
 
@@ -28,7 +29,7 @@ psql -h <host> -p <port> -U <user> -d processapproval -v ON_ERROR_STOP=1 -f 01_d
 
 ## Tables
 - **Rules:** `approvers`, `amount_tiers`, `rule_supporting`, `branches` (BICApproversList + HO cashier), `rule_marketing`, `rule_charged_to`, `rule_supplier`, `suppliers`
-- **Lists:** `lists`, `expense_types`, `sub_expense_types` (**sample GL codes** until the real GL mapping comes), `payee_banks` (empty until the bank mapping comes), view `v_marketing_brands`
+- **Lists:** `lists`, `expense_types`, `sub_expense_types` (**sample GL codes** until the real GL mapping comes), `payee_banks` (supplier bank accounts, only `is_active` rows are offered; the real rows are **never** in this repository), `payee_contacts`, view `v_marketing_brands`
 - **Requests:** `requests` (drafts = status `DRAFT`), `request_lines`, `steps`, `files`, `ai_checks`, `invoice_payments`, `history`
 
 ## Functions
@@ -38,5 +39,5 @@ psql -h <host> -p <port> -U <user> -d processapproval -v ON_ERROR_STOP=1 -f 01_d
 
 ## Before go-live
 - `SELECT setval('dp.form_no_seq', <last Power Apps number>);` so numbers continue from the old apps
-- Still open: Supplier Account check rule (Power App has 4 people), `supplier_gl`, real GL codes, payee banks
+- Still open: Supplier Account check rule (Power App has 4 people), `supplier_gl`, real GL codes
 - `02_dp_starting_data.sql` contains approver e-mails – keep it inside the company

@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url'
 import Anthropic from '@anthropic-ai/sdk'
 import { expandAttachment } from './containers.mjs'
 import { dbPool, dbRoute } from './db.mjs'
+import { payeeNames, payeeAccounts } from './payeeBanks.mjs'
 import { saveDraftDb, submitDb, deleteDraftDb, editDb, cancelDb } from './dbRequests.mjs'
 
 const MODEL = process.env.AI_MODEL || 'claude-opus-5-5'           // .env AI_MODEL / AI_EFFORT change speed vs care
@@ -285,6 +286,12 @@ export function createApi(env) {
         const dbCall = async (what, fn) => {
           try { return send(res, 200, { db: true, ...(await fn()) }) }
           catch (e) { console.log(`[db] ${what}: ${e.message}`); return send(res, 422, { db: true, error: e.message }) }
+        }
+        // supplier bank accounts (30-Dec-26). POST: supplier names stay out of the address
+        if (req.method === 'GET' && parts[1] === 'payee-names' && parts.length === 2) return dbCall('payee names', () => payeeNames(db))
+        if (req.method === 'POST' && parts[1] === 'payee-accounts' && parts.length === 2) {
+          const p = await readJson(req)
+          return dbCall('payee accounts', () => payeeAccounts(db, p.suppliers))
         }
         if (req.method === 'POST' && parts[1] === 'draft' && parts.length === 2) {
           const p = await readJson(req)
