@@ -5,8 +5,8 @@ import BulkLines from '../components/BulkLines'
 import { useDemo } from '../App'
 import { ChainTimeline, Field, Modal, SearchSelect, Segmented, Spinner, useToast } from '../components/ui'
 import AiCheckResult, { aiIssues, compare, issueSummary } from '../components/AiCheck'
-import PayeeBankFields, { SavedWallet, SupplierInput } from '../components/PayeeBank'
-import { NO_PAYEE, usePayeeNames } from '../lib/payeeBanks'
+import PayeeBankFields, { SavedWallet, SupplierSelect } from '../components/PayeeBank'
+import { NO_PAYEE, branchChange, namesIn, usePayeeNames } from '../lib/payeeBanks'
 import DraftsCard from '../components/DraftsCard'
 import { useDbRoute } from '../lib/useDbRoute'
 import { dbPayload, dbSaveDraft, dbSubmit, dbEdit } from '../lib/dbSave'
@@ -917,7 +917,7 @@ function SubExpenseLines({ f, lines, onChange, onAmountBlur, infos = [], locked 
                     )}
                   </Field>
                   <Field label="Branch" required>
-                    <SearchSelect value={l.branch} options={BRANCHES} disabled={locked} onChange={(branch) => put(i, { branch })} />
+                    <SearchSelect value={l.branch} options={BRANCHES} disabled={locked} onChange={(branch) => put(i, branchChange(payees, l.supplier, branch))} />
                   </Field>
                 </>
               )}
@@ -935,9 +935,10 @@ function SubExpenseLines({ f, lines, onChange, onAmountBlur, infos = [], locked 
                     onChange={(e) => { const glCode = e.target.value.replace(/[^0-9A-Za-z-]/g, ''); put(i, { glCode, glName: glNameOf(glCode), glEdited: !def || glCode !== def.glCode }) }} />
                 ) : <div className="input readonly mono">{l.glCode || '—'}</div>}
               </Field>
-              <Field label="Supplier" required>
-                <SupplierInput names={payees.names} value={l.supplier} readOnly={locked} placeholder="Shop / company on the invoice"
-                  onChange={(e) => put(i, { supplier: e.target.value.replace(/;/g, ','), ...(payees.db && NO_PAYEE) })} />
+              {/* combo box: only the suppliers saved for this line's Branch (user 30-Dec-26); other shops can be typed */}
+              <Field label="Supplier" required hint={payees.db && !payees.failed && l.branch && !namesIn(payees.names, l.branch).length ? 'No saved suppliers for this branch' : null}>
+                <SupplierSelect names={namesIn(payees.names, l.branch)} value={l.supplier} disabled={locked}
+                  onChange={(supplier) => put(i, { supplier, ...(payees.db && NO_PAYEE) })} />
               </Field>
               <AmountBox value={l} onChange={(p) => put(i, p)} onBlur={onAmountBlur} />
               <PayPart value={l} info={infos[i] || null} onChange={(p) => put(i, p)} />
@@ -949,8 +950,8 @@ function SubExpenseLines({ f, lines, onChange, onAmountBlur, infos = [], locked 
                 <SearchSelect value={l.paymentType} options={LISTS.paymentType}
                   onChange={(paymentType) => put(i, { paymentType, ...clearPayee(f.kind, f.branch, paymentType) })} />
               </Field>
-              {needsPayInfo(l.paymentType) && <PayFields value={l} supplier={l.supplier} onChange={(p) => put(i, p)} />}
-              {bankInfo && <PayeeBankFields value={l} supplier={l.supplier} onChange={(p) => put(i, p)} />}
+              {needsPayInfo(l.paymentType) && <PayFields value={l} supplier={l.supplier} branch={l.branch} onChange={(p) => put(i, p)} />}
+              {bankInfo && <PayeeBankFields value={l} supplier={l.supplier} branch={l.branch} onChange={(p) => put(i, p)} />}
               <Field label="Amount (in words)" className="span3">
                 <div className="input readonly">{words || '—'}</div>
               </Field>
@@ -1092,12 +1093,12 @@ function withPct(next, pct, total) {
 
 /* Payment type "Pay" (mobile wallet, user 07-Dec-26): Pay service (KBZPay, WavePay, CB Pay, AYA Pay ...),
    Pay phone no (Myanmar mobile, checked) and Payee name. value / onChange = the line or the form. */
-function PayFields({ value, supplier, onChange }) {
+function PayFields({ value, supplier, branch, onChange }) {
   const phone = value.payPhone || ''
   const badPhone = phone.trim() !== '' && !isMyanmarMobile(phone)
   return (
     <>
-      <SavedWallet value={value} supplier={supplier} onChange={onChange} />
+      <SavedWallet value={value} supplier={supplier} branch={branch} onChange={onChange} />
       <Field label="Pay service" required>
         <SearchSelect value={value.payService || ''} placeholder="KBZPay, WavePay…" onChange={(payService) => onChange({ payService })}
           options={LISTS.payService.map((v) => ({ value: v, label: v, meta: v === 'KBZPay' ? 'KPay' : '' }))} />

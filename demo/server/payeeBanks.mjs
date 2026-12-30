@@ -13,9 +13,9 @@ async function read(db, sql, args) {
   }
 }
 
-// supplier names for the suggestions while typing (no account numbers here)
+// supplier names for the suggestions while typing, each with its branches (no account numbers here)
 export const payeeNames = async (db) => ({
-  names: await read(db, `SELECT supplier_name AS name, string_agg(DISTINCT branch_code, ', ') AS branches
+  names: await read(db, `SELECT supplier_name AS name, array_agg(DISTINCT branch_code::text) AS branches
                            FROM dp.payee_banks WHERE is_active GROUP BY supplier_name ORDER BY supplier_name`),
 })
 
@@ -32,17 +32,18 @@ export async function payeeAccounts(db, suppliers) {
 }
 
 /* Before dp.submit_request: a Bank Transfer / Cheque must go to a switched-on account of that supplier.
-   The form only offers those, but a draft or a copied request can hold an old one. Branch Marketing has no payee bank. */
+   The form only offers those, but a draft or a copied request can hold an old one. Branch Marketing has no payee bank.
+   A sub-expense line: the account must also be saved for the line's branch (user 30-Dec-26). The Supplier form has no such choice. */
 export async function checkPayeeBanks(c, request, lines) {
   if (request.kind === 'MARKETING' && request.office === 'BR') return
-  const pays = (request.kind === 'SUPPLIER' ? [{ ...request, where: 'Payee bank' }]
+  const pays = (request.kind === 'SUPPLIER' ? [{ ...request, branch_code: null, where: 'Payee bank' }]
     : (lines || []).map((l) => ({ ...l, where: `Sub expense line ${l.line_no}` })))
     .filter((x) => /^(Bank Transfer|Cheque)/.test(x.payment_type || '') && x.payee_bank_account)
   if (!pays.length) return
   const { accounts } = await payeeAccounts(c, pays.map((x) => x.supplier_name))
   const bad = pays.filter((x) => !accounts.some((a) => a.type === 'BANK' && key(a.supplier) === key(x.supplier_name)
-    && a.bank === x.payee_bank && a.accountNo === x.payee_bank_account))
+    && (!x.branch_code || a.branch === x.branch_code) && a.bank === x.payee_bank && a.accountNo === x.payee_bank_account))
   if (bad.length) {
-    throw new Error(`Not ready to submit. ${bad.map((x) => `${x.where}: ${x.payee_bank || 'the bank'} ${x.payee_bank_account} is not an active account of ${x.supplier_name || 'the supplier'}`).join('; ')}. Choose the account again.`)
+    throw new Error(`Not ready to submit. ${bad.map((x) => `${x.where}: ${x.payee_bank || 'the bank'} ${x.payee_bank_account} is not an active account of ${x.supplier_name || 'the supplier'}${x.branch_code ? ` for branch ${x.branch_code}` : ''}`).join('; ')}. Choose the account again.`)
   }
 }

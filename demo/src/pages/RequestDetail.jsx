@@ -4,7 +4,7 @@ import { ArrowLeft, Ban, Check, Copy, X, Paperclip, Printer, MessageSquare, Spar
 import { useDemo } from '../App'
 import { ChainTimeline, Modal, SearchSelect, Spinner, StatusPill, useToast } from '../components/ui'
 import AiCheckResult, { HumanCheckPill } from '../components/AiCheck'
-import { bankChoices, usePayeeAccounts } from '../lib/payeeBanks'
+import { bankChoices, noAccountText, usePayeeAccounts } from '../lib/payeeBanks'
 import AiProgress from '../components/AiProgress'
 import useStickySide from '../components/useStickySide'
 import { KINDS, branchName, currencyName, daysSince, fmtDateTime, money, invoicePaymentsIn, canStep, glNameOf, leftToPay, usesLines, linesForAi, actsOn, stepRole, hasPart, formInvoiceAmount, invoiceAmountOf, needsBankInfo } from '../data'
@@ -13,8 +13,8 @@ const acctLabel = (bank, acct) => (String(acct || '').startsWith(bank || '\u0000
 
 /* Cashier's bank choice (user 18-Dec-26): our account at the requester's bank may be short, so the Cashier may pay to
    another bank account of the payee. The requester's choice stays as it was; this box shows the Cashier's. */
-function CashierBank({ x, supplier, canEdit, onSave }) {
-  const data = usePayeeAccounts(canEdit ? supplier : '')          // the supplier's own accounts (30-Dec-26)
+function CashierBank({ x, supplier, branch, canEdit, onSave }) {
+  const data = usePayeeAccounts(canEdit ? supplier : '', branch)  // the supplier's own accounts, of the line's branch (30-Dec-26)
   const [edit, setEdit] = useState(false)
   const [bank, setBank] = useState('')
   const [acct, setAcct] = useState('')
@@ -25,7 +25,7 @@ function CashierBank({ x, supplier, canEdit, onSave }) {
         <SearchSelect value={bank} options={bankChoices(data).banks} onChange={(b) => { setBank(b); const a = bankChoices(data, b).accts; setAcct(a.length === 1 ? a[0].value : '') }} />
         <SearchSelect value={acct} options={bankChoices(data, bank).accts} disabled={!bank} onChange={setAcct} />
         {data.status === 'error' && <span className="field-error">{data.error}</span>}
-        {data.status === 'db' && !bankChoices(data).banks.length && <span className="field-error">No bank account is ready for this supplier.</span>}
+        {data.status === 'db' && !bankChoices(data).banks.length && <span className="field-error">{noAccountText(data.all, branch)}</span>}
         <span className="bank-btns">
           <button type="button" className="btn soft sm" disabled={!bankChoices(data, bank).accts.some((a) => a.value === acct) || (acct === cur && bank === (x.cashierBank || x.bank))} onClick={() => { onSave(bank, acct); setEdit(false) }}><Check size={14} />Save</button>
           <button type="button" className="btn ghost sm" onClick={() => setEdit(false)}><X size={14} />Cancel</button>
@@ -269,7 +269,7 @@ export default function RequestDetail() {
                     <div className="ln-bank">
                       <div className="kv"><span>{bankBox(l) ? "Requester's bank account" : "Payee's bank account"}</span><b>{acctLabel(l.bank, l.bankAccount)}</b></div>
                       {bankBox(l) && <div className="kv cashier"><span>Cashier's bank account</span>
-                        <b><CashierBank x={l} supplier={l.supplier} canEdit={canEditBank} onSave={(b, a) => saveBank(i, b, a)} /></b></div>}
+                        <b><CashierBank x={l} supplier={l.supplier} branch={l.branch} canEdit={canEditBank} onSave={(b, a) => saveBank(i, b, a)} /></b></div>}
                     </div>
                   )}
                   {l.description && <div className="note"><MessageSquare size={15} />{l.description}</div>}

@@ -12,7 +12,7 @@
 import { useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ClipboardPaste, Download, FileSpreadsheet, XCircle } from 'lucide-react'
 import { Modal, Segmented } from './ui'
-import { fetchAccounts, holderOf } from '../lib/payeeBanks'
+import { fetchAccounts, holderOf, inBranch, noAccountText } from '../lib/payeeBanks'
 import { readXlsx, writeXlsx, download } from '../lib/xlsx'
 import { BANKS, BRANCHES, LISTS, brandOptions, emptyLine, expenseTypeOptions, fixedPrincipalOf, money, needsBankInfo,
   principalOptions, subExpenseOptions, needsPayInfo, isMyanmarMobile, cleanPhone } from '../data'
@@ -113,12 +113,13 @@ function checkRecord(f, rec, currency, accounts) {
   if (line.currency !== currency) bad.push(`Currency ${line.currency}: the other lines are in ${currency}`)
   const pt = findIn(LISTS.paymentType, c.paymentType)
   if (!c.paymentType) bad.push('Payment type is empty'); else if (!pt) bad.push(`Payment type “${c.paymentType}” not found`); else line.paymentType = pt
-  if (pt && needsBankInfo(f.kind, f.branch, pt) && accounts) {   // 30-Dec-26: only the supplier's own accounts
-    const own = accounts.filter((a) => a.type === 'BANK' && oneSpace(a.supplier) === oneSpace(line.supplier))
+  if (pt && needsBankInfo(f.kind, f.branch, pt) && accounts) {   // 30-Dec-26: only the supplier's own accounts, of the row's Branch
+    const all = accounts.filter((a) => a.type === 'BANK' && oneSpace(a.supplier) === oneSpace(line.supplier))
+    const own = inBranch(all, line.branch)
     const bank = own.map((a) => a.bank).find((b) => [norm(b), norm(b).replace(/bank$/, '')].includes(norm(c.bank)))   // "KBZ" = "KBZ Bank"
     const no = String(c.bankAccount || '').replace(/\D/g, '')
     const acc = bank && no && own.find((a) => a.bank === bank && a.accountNo === no)
-    if (line.supplier && !own.length) bad.push(`No bank account is ready for “${line.supplier}”`)
+    if (line.supplier && !own.length) bad.push(noAccountText(all, line.branch, `“${line.supplier}”`))
     else if (!bank) bad.push(c.bank ? `“${c.bank}” is not a bank of ${line.supplier}` : "Payee's bank is empty")
     else if (!acc) bad.push(c.bankAccount ? `Account “${c.bankAccount}” is not a ${bank} account of ${line.supplier}` : "Payee's bank account is empty")
     else {

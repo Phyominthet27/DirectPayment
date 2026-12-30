@@ -1,11 +1,10 @@
 /* Payee of a Bank Transfer / Cheque (30-Dec-26): the supplier's own accounts from dp.payee_banks.
-   value / onChange = the sub-expense line or the Supplier form. */
-import { useId } from 'react'
+   value / onChange = the sub-expense line or the Supplier form; branch = the line's Branch (Supplier form: none). */
 import { Field, SearchSelect } from './ui'
-import { bankChoices, holderOf, usePayeeAccounts } from '../lib/payeeBanks'
+import { bankChoices, holderOf, noAccountText, usePayeeAccounts } from '../lib/payeeBanks'
 
-export default function PayeeBankFields({ value, supplier, onChange }) {
-  const data = usePayeeAccounts(supplier)
+export default function PayeeBankFields({ value, supplier, branch, onChange }) {
+  const data = usePayeeAccounts(supplier, branch)
   const { status, accounts } = data
   const { banks, accts } = bankChoices(data, value.bank)
   const db = status === 'db'
@@ -18,8 +17,8 @@ export default function PayeeBankFields({ value, supplier, onChange }) {
   const pickBank = (bank) => { const a = bankChoices(data, bank).accts; pick(bank, a.length === 1 ? a[0].value : '') }
   const gone = db && value.bankAccount && !accts.some((a) => a.value === value.bankAccount)
   const problem = status === 'error' ? data.error
-    : gone ? 'The saved account is not in this supplier’s list. Choose again.'
-    : db && !banks.length ? 'No bank account is ready for this supplier. Ask Finance to add or check it.' : null
+    : db && !banks.length ? noAccountText(data.all, branch)
+    : gone ? 'The saved account is not in this supplier’s list. Choose again.' : null
   return (
     <>
       <Field label="Payee's bank" required error={problem} hint={status === 'sample' ? 'Sample list' : null}>
@@ -38,8 +37,8 @@ export default function PayeeBankFields({ value, supplier, onChange }) {
 }
 
 /* Payment type "Pay": the supplier's saved wallet numbers. Choosing one fills service, phone and payee name. */
-export function SavedWallet({ value, supplier, onChange }) {
-  const { status, accounts } = usePayeeAccounts(supplier)
+export function SavedWallet({ value, supplier, branch, onChange }) {
+  const { status, accounts } = usePayeeAccounts(supplier, branch)
   const list = status === 'db' ? accounts.filter((a) => a.type === 'WALLET') : []
   if (!list.length) return null
   const opts = [...new Map(list.map((a) => [`${a.bank}|${a.accountNo}`, a])).entries()]
@@ -55,13 +54,12 @@ export function SavedWallet({ value, supplier, onChange }) {
   )
 }
 
-/* Supplier box of a sub-expense line: free text, with the names that have saved accounts as suggestions */
-export function SupplierInput({ names, ...props }) {
-  const id = useId()
+/* Supplier box of a sub-expense line (combo box, user 30-Dec-26): the suppliers saved for the line's Branch.
+   A shop that is not in the list can be typed; ";" separates suppliers elsewhere, so it is not kept in a name. */
+export function SupplierSelect({ names, value, disabled, onChange }) {
   return (
-    <>
-      <input className="input" list={id} autoComplete="off" {...props} />
-      <datalist id={id}>{names.map((n) => <option key={n.name} value={n.name}>{n.branches}</option>)}</datalist>
-    </>
+    <SearchSelect value={value} options={names.map((n) => n.name)} disabled={disabled} custom placeholder="Search supplier…"
+      emptyText="No saved suppliers for this branch. Type the shop name."
+      onChange={(v) => { const s = v.replace(/;/g, ','); if (s !== value) onChange(s) }} />
   )
 }

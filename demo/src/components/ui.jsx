@@ -106,8 +106,9 @@ function useOutside(ref, onOut) {
   }, [ref, onOut])
 }
 
-/* Searchable single select. options: strings or [{value,label,meta}] */
-export function SearchSelect({ value, options, onChange, placeholder = 'Select…', disabled }) {
+/* Searchable single select. options: strings or [{value,label,meta}]
+   custom = a combo box: a value that is not in the list can be typed and used ("Use “…”", or Enter) */
+export function SearchSelect({ value, options, onChange, placeholder = 'Select…', disabled, custom = false, emptyText = 'No match' }) {
   const opts = useMemo(() => options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o)), [options])
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
@@ -117,8 +118,13 @@ export function SearchSelect({ value, options, onChange, placeholder = 'Select�
     const s = q.trim().toLowerCase()
     return s ? opts.filter((o) => o.label.toLowerCase().includes(s) || (o.meta || '').toLowerCase().includes(s)) : opts
   }, [q, opts])
-  const cur = opts.find((o) => o.value === value)
+  const cur = opts.find((o) => o.value === value) || (custom && value ? { label: value } : undefined)
   useEffect(() => { if (!open) setQ('') }, [open])
+  const typed = custom ? q.replace(/\s+/g, ' ').trim() : ''
+  const exact = typed && opts.find((o) => o.label.toLowerCase() === typed.toLowerCase())
+  const choose = (v) => { onChange(v); setOpen(false) }
+  // Enter: the exact name, or the typed one when nothing matches; with several matches the user must click one
+  const onKey = (e) => { if (custom && e.key === 'Enter' && typed) { e.preventDefault(); if (exact) choose(exact.value); else if (!list.length) choose(typed) } }
   return (
     <div className={`ss ${open ? 'open' : ''} ${disabled ? 'disabled' : ''}`} ref={ref}>
       <button type="button" className="ss-trigger input" disabled={disabled} onClick={() => setOpen((o) => !o)}>
@@ -127,16 +133,17 @@ export function SearchSelect({ value, options, onChange, placeholder = 'Select�
       </button>
       {open && (
         <div className="ss-pop">
-          <div className="ss-search"><Search size={15} /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" /></div>
+          <div className="ss-search"><Search size={15} /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder={custom ? 'Search or type a name…' : 'Search…'} /></div>
           <div className="ss-list">
-            {list.length === 0 && <div className="ss-empty">No match</div>}
+            {list.length === 0 && <div className="ss-empty">{q.trim() ? 'No match' : emptyText}</div>}
             {list.map((o) => (
               <button type="button" key={o.value} className={`ss-opt ${o.value === value ? 'sel' : ''}`}
-                onClick={() => { onChange(o.value); setOpen(false) }}>
+                onClick={() => choose(o.value)}>
                 <span>{o.label}{o.meta && <small>{o.meta}</small>}</span>
                 {o.value === value && <Check size={15} />}
               </button>
             ))}
+            {typed && !exact && <button type="button" className="ss-opt" onClick={() => choose(typed)}><span>Use “{typed}” <small>not in the list</small></span></button>}
           </div>
         </div>
       )}
