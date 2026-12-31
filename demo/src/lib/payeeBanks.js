@@ -21,16 +21,21 @@ export async function fetchAccounts(suppliers) {
 const oneSpace = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
 // supplier names to suggest; db = the server has a database, failed = it could not answer
 let namesOnce = null
+const asking = new Set()                                  // open forms: ask again after an admin changed the accounts
+export const forgetPayeeNames = () => { namesOnce = null; asking.forEach((ask) => ask()) }
 export function usePayeeNames() {
   const [v, setV] = useState({ db: false, names: [] })
   useEffect(() => {
     let on = true
-    namesOnce ??= ask('/api/db/payee-names').catch(() => ({ error: FAIL })).then((out) => {
-      if (out.error) namesOnce = null                    // ask again next time
-      return { db: out.db !== false, failed: !!out.error, names: out.names || [] }
-    })
-    namesOnce.then((x) => { if (on) setV(x) })
-    return () => { on = false }
+    const load = () => {
+      const mine = namesOnce ??= ask('/api/db/payee-names').catch(() => ({ error: FAIL })).then((out) => {
+        if (out.error) namesOnce = null                  // ask again next time
+        return { db: out.db !== false, failed: !!out.error, names: out.names || [] }
+      })
+      mine.then((x) => { if (on && (namesOnce === mine || x.failed)) setV(x) })
+    }
+    load(); asking.add(load)
+    return () => { on = false; asking.delete(load) }
   }, [])
   return v
 }

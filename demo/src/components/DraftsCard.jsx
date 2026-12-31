@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircle2, CircleAlert, Pencil, Send, Trash2 } from 'lucide-react'
 import { useDemo } from '../App'
 import { Modal, Spinner, useToast } from './ui'
-import { money, requestChecks, invoicePaymentsIn } from '../data'
+import { freshForm, money, requestChecks, invoicePaymentsIn } from '../data'
 
 const titleOf = (f) => (f.kind === 'SUPPLIER' ? f.supplier : f.kind === 'MARKETING' ? [f.principal, f.brand].filter(Boolean).join(' · ')
   : [f.expenseType, f.subExpense].filter(Boolean).join(' · ')) || 'Not chosen yet'
@@ -22,7 +22,7 @@ export default function DraftsCard({ openId, onOpen, onSubmitted }) {
   const [toDelete, setToDelete] = useState(null)
 
   const rows = drafts.map((d) => {
-    const missing = requestChecks(d.form, d.aiCheck, paidBefore).filter((c) => !c.ok).map((c) => c.k)
+    const missing = requestChecks(freshForm(d.form), d.aiCheck, paidBefore).filter((c) => !c.ok).map((c) => c.k)
     return { d, ready: missing.length === 0, missing }
   })
   const readyIds = rows.filter((r) => r.ready).map((r) => r.d.draftId)

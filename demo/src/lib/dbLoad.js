@@ -3,6 +3,9 @@
 import { USERS, linesSummary, usesLines } from '../data'
 import { aiRow, call } from './dbSave'
 
+// the form's lists and rules; since = the version we have -> { same: true } when nothing changed
+export const dbLists = (since) => call('/api/db/lists', { since })
+
 const iso = (v) => (v ? new Date(v).toISOString() : null)
 const num = (v) => (v == null ? null : Number(v))
 const payMode = (x) => (Number(x.pay_percent) < 100 && Number(x.invoice_amount) > 0

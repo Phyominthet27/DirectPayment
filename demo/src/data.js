@@ -43,7 +43,7 @@ export function oldFormOf(kind, branch) {
    - Head Office forms (main, MKT, Supplier) list only "Yangon"  -> HO
    - BR forms list the 11 branches below (senior, 14-Dec-26: MDY-PDG closed).
    value = code used in the form number (BICApproversList BranchCode). */
-export const BRANCHES = [
+export let BRANCHES = [
   { value: 'HO', label: 'Yangon (Head Office)', meta: 'Head Office' },
   { value: 'BGO', label: 'Bago', meta: 'Branch' },
   { value: 'HTD', label: 'Hinthada', meta: 'Branch' },
@@ -57,7 +57,8 @@ export const BRANCHES = [
   { value: 'TGI', label: 'Taunggyi', meta: 'Branch' },
   { value: 'TGU', label: 'Taungoo', meta: 'Branch' },
 ]
-export const branchName = (code) => BRANCHES.find((b) => b.value === code)?.label || code
+let branchNames = {}                                    // from the database: switched-off branches too, for old requests
+export const branchName = (code) => BRANCHES.find((b) => b.value === code)?.label || branchNames[code] || code
 
 /* ---------- dropdown lists ----------
    REAL = read from the live Power Apps dropdowns (19-Nov-26, view only).
@@ -146,9 +147,12 @@ export const LISTS = {
 }
 
 /* Supplier form: the GL account depends on the SUPPLIER (user 05-Dec-26) - and on Payment for (PG 61..., PDG 62...).
-   SAMPLE mapping until Finance sends the real supplier -> GL list (DB: dp.supplier_gl). */
-export const SUPPLIER_GL_IS_SAMPLE = true
+   SAMPLE mapping until Finance sends the real supplier -> GL list (DB: dp.supplier_gl, admin page "GL accounts").
+   With a database only its own list counts: a supplier without a GL there cannot be submitted. */
+export let SUPPLIER_GL_IS_SAMPLE = true
+let supplierGl = null
 export function supplierGlOf(bu, supplier) {
+  if (supplierGl) return supplierGl[`${bu}|${supplier}`] || null
   const i = LISTS.suppliers.indexOf(supplier)
   if (i < 0 || !bu) return null
   return { glCode: `${bu === 'PDG' ? '62' : '61'}20000${String(i + 1).padStart(4, '0')}`, glName: `Purchases - ${supplier}` }
@@ -164,7 +168,7 @@ export const currencyName = (c) => LISTS.currency.find((x) => x.value === c)?.la
    Marketing HO and Marketing BR have the same lists. */
 const HO_PDG_PG_COMMON = ['Admin Expense', 'Export Payment', 'HR Expense (C&B)', 'HR Expense (Recruitment & Training)', 'I&E Expense',
   'IT Expense (ERP)', 'IT Expense (Hardware)', 'Order Management (OM) Expense']
-export const EXPENSE_TYPES = {
+export let EXPENSE_TYPES = {
   SUPPORTING_HO: {
     PDG: [...HO_PDG_PG_COMMON.slice(0, 1), 'Admin Expense(Branches Operation)', ...HO_PDG_PG_COMMON.slice(1), 'WH & Logistic Expense'],
     PG: [...HO_PDG_PG_COMMON, 'RA Expense', 'WH & Logistic Expense'],
@@ -183,7 +187,7 @@ export const EXPENSE_TYPES = {
    GL mapping. GL code format like the Promotion form (11 digits). PG codes start 61, PDG codes start 62.
    Every expense type has sub expenses (user, 26-Nov-26: "not only Admin, for all") - Supporting and Marketing.
    Supplier has no expense type, so no sub expense. The approval route does NOT change with the sub expense. */
-export const SUB_EXPENSES_ARE_SAMPLE = true
+export let SUB_EXPENSES_ARE_SAMPLE = true
 const SUB_EXPENSE_NAMES = {
   'Admin Expense': [['Fuel', 'Fuel Expense'], ['Grab / Taxi', 'Travelling - Local Transport'], ['U9 Phone Bill', 'Telephone & Internet'],
     ['Office Stationery', 'Printing & Stationery'], ['Electricity Bill', 'Utilities - Electricity'], ['Office Repair', 'Repair & Maintenance - Office']],
@@ -208,18 +212,20 @@ const SUB_EXPENSE_NAMES = {
   'Sponsorship': [['Event Sponsorship', 'Sponsorship - Events'], ['Sports Sponsorship', 'Sponsorship - Sports'], ['Community / CSR', 'Sponsorship - CSR']],
 }
 // { 'PG|Admin Expense': [{ sub: 'Fuel', glCode: '61010000001', glName: 'Fuel Expense' }, ...], 'PDG|Admin Expense': [...] }
-export const SUB_EXPENSES = Object.fromEntries(['PG', 'PDG'].flatMap((bu) =>
+export let SUB_EXPENSES = Object.fromEntries(['PG', 'PDG'].flatMap((bu) =>
   Object.entries(SUB_EXPENSE_NAMES).map(([type, subs], t) => [`${bu}|${type}`, subs.map(([sub, glName], i) => ({
     sub, glName, glCode: `${bu === 'PDG' ? '62' : '61'}${String(t + 1).padStart(2, '0')}00000${String(i + 1).padStart(2, '0')}`,
   }))])))
 export const subExpenseOptions = (expenseFor, expenseType) => SUB_EXPENSES[`${expenseFor}|${expenseType}`] || []
 export const glOf = (expenseFor, expenseType, sub) => subExpenseOptions(expenseFor, expenseType).find((x) => x.sub === sub) || null
 // name of a GL code typed by hand (GL account "Edit" button); '' when the code is not in the list
+const isSampleGl = (code) => SUB_EXPENSES_ARE_SAMPLE && Object.values(SUB_EXPENSES).flat().find((x) => x.glCode === String(code).trim())?.sample !== false
+export const sampleGlHint = (code) => (code && isSampleGl(code) ? 'Sample code' : null)
 export const glNameOf = (code) => Object.values(SUB_EXPENSES).flat().find((x) => x.glCode === String(code).trim())?.glName || ''
 
 export const expenseTypeOptions = (kind, branch, expenseFor) => {
-  const group = kind === 'MARKETING' ? 'MARKETING' : branch === 'HO' ? 'SUPPORTING_HO' : 'SUPPORTING_BR'
-  return EXPENSE_TYPES[group]?.[expenseFor] || []
+  const group = EXPENSE_TYPES[`${kind}_${branch === 'HO' ? 'HO' : 'BR'}`] || EXPENSE_TYPES[kind]
+  return group?.[expenseFor] || []
 }
 /* Payee bank info. Live forms (19-Nov-26): Bank Transfer (with/without receipt) or Cheque shows
    Payee Name + Bank Account Number. Cash shows nothing. Marketing BR never shows them; Supplier has no payment type.
@@ -286,11 +292,11 @@ function branchFirstStep(f, tier) {
      HO account     = HOAccEmail person. Supporting BR skips it for PDG, and for Admin / WH at T1.
      Cashier        = branch cashier mailbox (BRCashierEmail). Head Office: nilar.pg@ and cashier@ (both get it). */
 const branchOf = (f) => (f.branch && f.branch !== 'HO' ? RULES.bic?.[f.branch] : null)
-const branchAccountStep = (f) => branchOf(f)?.hasBrAcc ? { role: 'Branch account', approverName: `${branchName(f.branch)} branch account`, temp: '' } : null
+const branchAccountStep = (f) => branchOf(f)?.hasBrAcc ? { role: 'Branch account', approverName: branchOf(f).brAccName || `${branchName(f.branch)} branch account`, temp: '' } : null
 const hoAccountStep = (f) => branchOf(f)?.hoAcc ? { role: 'HO account', ...person(branchOf(f).hoAcc) } : null
 const cashierStep = (f) => branchOf(f)?.hasCashier
-  ? { role: 'Cashier', approverName: `${branchName(f.branch)} cashier`, temp: '' }
-  : { role: 'Cashier', approverName: 'Cashier (nilar.pg / cashier@)', temp: '' }
+  ? { role: 'Cashier', approverName: branchOf(f).cashier || `${branchName(f.branch)} cashier`, temp: '' }
+  : { role: 'Cashier', approverName: RULES.hoCashier || 'Cashier (nilar.pg / cashier@)', temp: '' }
 
 // amount -> tier, e.g. 1,200,000 MMK -> T2 "≤ 2,000,000 MMK"
 export function tierOf(amount, currency = 'MMK') {
@@ -353,7 +359,7 @@ export function routeFor(f) {
 /* "Charged to" decides Account check (HO) and AR principal check, like the Power App radio (read 09-Dec-26).
    The AccCheckID column of EXP-MKT is NOT used by the Power App. Branch Marketing: HO account comes from the branch list instead.
    IDs = Approvers list: 123 Thandar Htet (acc-payable04), 114 Moe Sandar (acc-payable03), 119 Hnin Nwe Nwe Win (acc-arprincipal04). */
-export const CHARGED_TO = {
+export let CHARGED_TO = {
   'Principal Claims': { acc: '123', ar: 'rule' },      // AR = the principal's AR person in EXP-MKT
   'PG Budget': { acc: '123', ar: '' },                  // no AR step
   'PDG Principal Claims': { acc: '114', ar: '119' },
@@ -366,7 +372,11 @@ function marketingRoute(f) {
   const pairs = fixed ? [[fixed.principal, fixed.brand]]
     : lines.length ? [...new Map(lines.filter((l) => l.principal && l.brand).map((l) => [`${l.principal}|${l.brand}`, [l.principal, l.brand]])).values()]
     : [[f.principal, f.brand]]
-  if (pairs.length <= 1) return marketingRouteOne(f, ...(pairs[0] || ['', '']))
+  if (pairs.length <= 1) {
+    const one = marketingRouteOne(f, ...(pairs[0] || ['', '']))           // one person in two roles signs once, like dp.route_for_request
+    const steps = one.steps.filter((s, i) => one.steps.findIndex((x) => x.approverName === s.approverName) === i)
+    return { ...one, steps: steps.map((s, i) => ({ ...s, stepNo: i + 1 })) }
+  }
   const several = new Set(pairs.map(([p]) => p)).size > 1
   const label = ([p, b]) => (several ? `${p} / ${b}` : b)
   const chains = pairs.map(([p, b]) => marketingRouteOne(f, p, b))
@@ -437,7 +447,7 @@ function marketingRouteOne(f, principalIn, brand) {
      ->  3 Ronald Lee (ronaldlee@)  ->  4 Cashier: nilar.pg@ (cashier@ mailbox can act too)
    DB: dp.rule_supplier (supplier_type ALL / LOCAL / IMPORT) + dp.suppliers (Local / Import). */
 export const SUPPLIER_ROUTE_IS_SAMPLE = false
-export const SUPPLIER_ROUTE = [
+export let SUPPLIER_ROUTE = [
   { role: 'Department approver', approverName: 'Theingi Aung', for: 'ALL' },
   { role: 'Account check', approverName: 'Thandar Htet', for: 'LOCAL' },
   { role: 'Account check', approverName: 'Moe Sandar', for: 'IMPORT' },
@@ -446,8 +456,9 @@ export const SUPPLIER_ROUTE = [
 ]
 /* Local / Import of each supplier - REAL (08-Dec-26, supplier list "comtype": Local | Foreign = Import) */
 export const SUPPLIER_TYPES_ARE_SAMPLE = false
-export const SUPPLIERS = SUPPLIER_ROWS
-const SUPPLIER_TYPE = Object.fromEntries(SUPPLIER_ROWS.map((s) => [s.name, s.type]))
+export let SUPPLIERS = SUPPLIER_ROWS
+const typesOf = (rows) => Object.fromEntries(rows.map((s) => [s.name, s.type]))
+let SUPPLIER_TYPE = typesOf(SUPPLIER_ROWS)
 export const supplierTypeOf = (supplier) => SUPPLIER_TYPE[supplier] || null
 function supplierRoute(supplier) {
   const type = supplierTypeOf(supplier)
@@ -795,15 +806,52 @@ export function lineMissing(f, l) {
   ]
 }
 /* ---------- What each step may change (user 05-Dec-26) ----------
-   The switches live in the database table dp.step_permissions (permission + role -> on/off) and are changed there
-   with SQL - no admin page. step_permissions.json is the demo's copy of that table (same rows, same names):
+   The switches live in the database table dp.step_permissions (permission + role -> on/off) and are changed on the
+   admin page "Who may do what". step_permissions.json is the copy used without a database (same rows, same names):
    change a row's is_allowed there to try it. Now: only Finance may change the GL ('edit_gl').
    The screens only ask canStep(role, 'edit_gl'). 'REQUESTER' = the person filling the form.
    A role without a row = not allowed (same as dp.can_do). */
-import STEP_PERMISSION_ROWS from './step_permissions.json'
+import STEP_PERMISSIONS_BUILT_IN from './step_permissions.json'
+let STEP_PERMISSION_ROWS = STEP_PERMISSIONS_BUILT_IN
 export const canStep = (role, permission) => {
   const r = String(role || '').replace(/\s*\(.*\)$/, '')   // 'Cashier (not in rule files)' -> 'Cashier'
   return STEP_PERMISSION_ROWS.some((x) => x.permission === permission && x.role === r && x.is_allowed)
+}
+
+/* ---------- Lists and rules from the database (31-Dec-26) ----------
+   What the admin changes on the admin pages must show on the form, so with a database everything above comes from it
+   (server/formLists.mjs, POST /api/db/lists). Without a database the built-in lists stay. The arrays are replaced, not
+   filled again: a dropdown that is on the screen sees the new list. */
+export function applyDbLists(d) {
+  Object.assign(RULES, d.rules)
+  BRANCHES = d.branches
+  branchNames = d.branchNames
+  LISTS.suppliers = d.suppliers.map((s) => s.name)
+  SUPPLIERS = d.suppliers
+  SUPPLIER_TYPE = typesOf(d.suppliers)
+  SUPPLIER_ROUTE = d.supplierRoute
+  supplierGl = d.supplierGl
+  SUPPLIER_GL_IS_SAMPLE = false
+  EXPENSE_TYPES = d.expenseTypes
+  SUB_EXPENSES = d.subExpenses
+  SUB_EXPENSES_ARE_SAMPLE = Object.values(d.subExpenses).flat().some((x) => x.sample)
+  CHARGED_TO = d.chargedTo
+  STEP_PERMISSION_ROWS = d.permissions
+}
+/* A draft, a copy or an edited request keeps the lists and the GL of the day it was saved. Take today's GL of the sub expense /
+   supplier, except where somebody changed the GL by hand (dp.submit_request refuses an old code). An expense type or a
+   sub expense the admin switched off is emptied, so the requester chooses again. */
+export function freshForm(form) {
+  const now = (x, g) => (g && !x.glEdited && g.glCode !== x.glCode ? { ...x, glCode: g.glCode, glName: g.glName } : x)
+  if (form.kind === 'SUPPLIER') return now(form, form.supplier && form.paymentFor ? supplierGlOf(form.paymentFor, form.supplier) || (supplierGl && { glCode: '', glName: '' }) : null)
+  if (!usesLines(form.kind) || !form.lines?.length) return form
+  const typeOff = supplierGl && form.expenseType && !expenseTypeOptions(form.kind, form.branch, form.expenseFor).includes(form.expenseType)
+  const lines = form.lines.map((l) => {
+    const g = glOf(form.expenseFor, form.expenseType, l.subExpense)
+    return supplierGl && l.subExpense && (typeOff || !g) ? { ...l, subExpense: '', glCode: '', glName: '', glEdited: false } : now(l, g)
+  })
+  if (!typeOff && lines.every((l, i) => l === form.lines[i])) return form
+  return { ...form, ...(typeOff && { expenseType: '' }), lines, ...linesSummary(lines) }
 }
 
 /* ---------- Export to Excel (user, 08-Dec-26) ----------

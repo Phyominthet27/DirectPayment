@@ -25,6 +25,27 @@ number) / `dp.cancel_request`.
 Since 31-Dec-26 every screen reads the requests from the database, and approve / reject / paid (`dp.decide_step`), the GL
 and bank changes and the approver's AI check are saved there (`server/dbApprovals.mjs`). Needs `db/01h_dp_upgrade_v131.sql`.
 
+## Admin pages
+`#/admin`, only with `ADMIN_PASSWORD` (`.env`). The server refuses every call without the admin session, and other users see no
+link. Needs `db/01i_dp_upgrade_v132.sql`; without it the pages only show the data.
+
+| Page | What it changes |
+|---|---|
+| Supplier banks | Bank accounts and wallets, contacts |
+| Suppliers | Local or import, on or off |
+| GL accounts | GL of each sub expense, GL of each supplier |
+| Approval routes | Approvers per amount tier (Supporting, Marketing), Supplier steps, "Charged to", check a route |
+| Approvers | Names, emails, temporary approvers, give all routes to someone else |
+| Branches, Amount limits, Expense types, Who may do what | As named |
+| Change history | Every change: when, who, before, after |
+
+- The form reads these lists from the database (`POST /api/db/lists`) and picks up a change within about 30 seconds. The lists in
+  `src/data.js` are only used without a database.
+- Forms already in approval keep their approvers: `dp.steps` is a copy made at submit.
+- Everybody shares one admin password; the name in the history is what the person typed at sign-in.
+- Not on these pages, because the form's rules depend on them: payment types, currencies, wallet services, departments.
+- Code: `server/masterData.mjs`, `server/formLists.mjs`, `src/pages/AdminData.jsx`, `src/pages/AdminRoutes.jsx`.
+
 ## Email notifications
 | When | Who gets an email |
 |---|---|

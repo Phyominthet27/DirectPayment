@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom'
-import { LayoutGrid, ArrowRight, Mail } from 'lucide-react'
+import { LayoutGrid, ArrowRight, ShieldCheck } from 'lucide-react'
 import { USERS, branchName, actsOn } from '../data'
 
 /* Demo only: pick who you are. The real site signs in through the company Access Portal like PAF. */
@@ -41,7 +41,7 @@ export default function DemoLogin({ onPick }) {
               </button>
             ))}
           </div>
-          {!formId && <Link to="/admin" className="btn ghost sm adm-gap"><Mail size={15} />Admin: email notifications</Link>}
+          {!formId && <Link to="/admin" className="btn ghost sm adm-gap"><ShieldCheck size={15} />Admin sign-in</Link>}
         </div>
       </section>
     </div>

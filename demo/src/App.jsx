@@ -11,8 +11,9 @@ import HowItWorks from './pages/HowItWorks'
 import SampleRoutes from './pages/SampleRoutes'
 import Admin from './pages/Admin'
 import { dbPayload, dbSubmit, dbDeleteDraft, dbCancel, stepsFromDb } from './lib/dbSave'
-import { dbRequests, dbSaveOn, fromDb } from './lib/dbLoad'
-import { USERS, routeFor, loadRequests, nextFormId, resetRequests, saveRequests, loadDrafts, saveDrafts, amountInWords, linesForSave, billToOf } from './data'
+import { dbLists, dbRequests, dbSaveOn, fromDb } from './lib/dbLoad'
+import { forgetPayeeNames } from './lib/payeeBanks'
+import { USERS, routeFor, loadRequests, nextFormId, resetRequests, saveRequests, loadDrafts, saveDrafts, amountInWords, linesForSave, billToOf, applyDbLists, freshForm } from './data'
 
 const Ctx = createContext(null)
 export const useDemo = () => useContext(Ctx)
@@ -34,6 +35,22 @@ export default function App() {
   const changes = useRef(0)                       // a list asked for before a change here is old: ask again
   const version = useRef(null)
   const update = (fn) => { changes.current++; const next = fn(reqRef.current); if (modeRef.current !== 'db') saveRequests(next); setAll(next) }
+  /* The form's lists and rules follow the admin pages: asked at the start, with every refresh, and on leaving the admin pages.
+     The server answers "same" while nothing changed there. */
+  const listsVersion = useRef(null)
+  const [listsError, setListsError] = useState(null)
+  const [, drawLists] = useState(null)
+  const refreshLists = async () => {
+    const out = await dbLists(listsVersion.current).catch(() => null)
+    if (!out) return
+    if (out.version && !out.same) {
+      applyDbLists(out)
+      if (listsVersion.current) forgetPayeeNames()
+      listsVersion.current = out.version
+      drawLists(out.version)                              // draw the page again with the new lists
+    }
+    setListsError(out.error || null)
+  }
   const refresh = async () => {
     const before = changes.current
     const out = await dbRequests(version.current).catch(() => (modeRef.current === 'db' ? { error: 'The server does not answer' } : { db: false }))
@@ -45,12 +62,15 @@ export default function App() {
     setMode('db')
   }
   useEffect(() => {
-    refresh()
-    const ask = () => { if (!document.hidden && modeRef.current !== 'local') refresh() }
+    refreshLists().finally(refresh)
+    const ask = () => { if (!document.hidden && modeRef.current !== 'local') refreshLists().finally(refresh) }
     const t = setInterval(ask, 30_000)
     window.addEventListener('focus', ask)
     return () => { clearInterval(t); window.removeEventListener('focus', ask) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const onAdmin = loc.pathname === '/admin' || loc.pathname.startsWith('/admin/')
+  const wasAdmin = useRef(onAdmin)
+  useEffect(() => { if (wasAdmin.current && !onAdmin && modeRef.current !== 'local') refreshLists(); wasAdmin.current = onAdmin }, [onAdmin]) // eslint-disable-line react-hooks/exhaustive-deps
   // approve / reject, GL, Cashier's bank, AI check: saved in the database; the answer is the request as it is now
   const saveOn = async (formId, what, body) => {
     const r0 = reqRef.current.find((r) => r.formId === formId)
@@ -74,7 +94,8 @@ export default function App() {
     dbDeleteDraft(d?.dbId)                    // only a DRAFT row is deleted; a submitted one stays
   }
   // submit one saved draft: new form number, files move to it, draft removed
-  const submitDraft = async (d) => {
+  const submitDraft = async (saved) => {
+    const d = { ...saved, form: freshForm(saved.form) }
     const db = await dbSubmit(dbPayload(d.form, d.aiCheck, user, { dbId: d.dbId, folder: d.draftId }))
     if (db.error) throw new Error(db.error)
     const created = submit({ ...d.form, amount: Number(d.form.amount), amountText: amountInWords(d.form.amount, d.form.currency), lines: linesForSave(d.form),
@@ -181,13 +202,13 @@ export default function App() {
 
   const reset = () => { const list = resetRequests(); if (modeRef.current !== 'db') setAll(list); draftRef.current = []; setDrafts([]) }
 
-  if (loc.pathname === '/admin') return <Admin />             // its own password, no demo user needed
+  if (onAdmin) return <Admin />                               // its own password, no demo user needed
   if (!user) return <DemoLogin onPick={signIn} />
   if (!mode) return <div className="page muted">Loading…</div>
 
   const home = user.isApprover ? '/inbox' : '/new'
   return (
-    <Ctx.Provider value={{ user, requests, submit, decide, saveOn, dbOn: mode === 'db', loadError, patchRequest, reset, signOut, canCancel, cancelRequest, editRequest,
+    <Ctx.Provider value={{ user, requests, submit, decide, saveOn, dbOn: mode === 'db', loadError, listsError, patchRequest, reset, signOut, canCancel, cancelRequest, editRequest,
       drafts: drafts.filter((d) => d.requesterId === user.id), saveDraft, deleteDraft, submitDraft }}>
       <Routes>
         <Route path="/menu" element={<MainMenu />} />

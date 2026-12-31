@@ -166,6 +166,7 @@ const data = `/* ===============================================================
 
    HOW TO RUN: after 01_dp_schema.sql, in database processapproval. One transaction.
    Running it again replaces the lists, tiers, approvers and rules (requests are not touched).
+   It stops when they were changed on the admin pages (v1.32), so those changes are not lost.
 
    Contains approver e-mail addresses - keep this file inside the company.
    Not loaded: ${Object.entries(skipped).map(([k, v]) => `${k} (${v})`).join('; ')}
@@ -174,6 +175,17 @@ ${warnings.map((w) => `   WARNING: ${w}`).join('\n')}
    ===================================================================================== */
 
 BEGIN;
+
+-- changes made on the admin pages (dp.admin_log) would be lost: stop. To load anyway, run this first in the same window:
+--   SET dp.replace_admin_changes = 'yes';
+DO \$\$
+BEGIN
+    IF to_regclass('dp.admin_log') IS NOT NULL AND COALESCE(current_setting('dp.replace_admin_changes', TRUE), '') <> 'yes' THEN
+        IF EXISTS (SELECT 1 FROM dp.admin_log WHERE area NOT IN ('banks', 'contacts', 'supplierGl', 'permissions')) THEN
+            RAISE EXCEPTION 'The lists were changed on the admin pages - nothing was loaded. See the note at the top of this file.';
+        END IF;
+    END IF;
+END \$\$;
 
 TRUNCATE dp.rule_supporting, dp.branches, dp.rule_marketing, dp.rule_charged_to, dp.rule_supplier, dp.suppliers, dp.amount_tiers, dp.lists, dp.expense_types, dp.sub_expense_types;
 DELETE FROM dp.approvers;   -- after the rule tables (they point at approvers)

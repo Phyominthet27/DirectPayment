@@ -14,9 +14,9 @@ import useStickySide from '../components/useStickySide'
 import AiProgress, { AiProgressText } from '../components/AiProgress'
 import { BRANCHES, KINDS, LISTS, amountInWords, branchName, routeFor, expenseForOptions, expenseTypeOptions, kindsFor, money, needsBankInfo,
   principalOptions, brandOptions, fixedPrincipalOf, requestChecks, newDraftId,
-  subExpenseOptions, glOf, glNameOf, SUB_EXPENSES_ARE_SAMPLE, invoiceDateCheck, BILL_TO, paidMarks,
+  subExpenseOptions, glOf, glNameOf, invoiceDateCheck, BILL_TO, paidMarks,
   usesLines, emptyLine, linesOf, linesSummary, lineMissing, linesForSave, invoicePaymentsIn, canStep,
-  supplierGlOf, SUPPLIER_GL_IS_SAMPLE, supplierTypeOf, SUPPLIER_TYPES_ARE_SAMPLE, billToOf,
+  supplierGlOf, SUPPLIER_GL_IS_SAMPLE, freshForm, sampleGlHint, supplierTypeOf, SUPPLIER_TYPES_ARE_SAMPLE, billToOf,
   needsPayInfo, isMyanmarMobile, cleanPhone, vouchersRequired, withFormPay, linePairs, payOf, pctOk, sameInvoice,
   laterPaymentsIn, laterDetailsMismatch, laterPaymentForm, invoiceLeft, invoiceKey, linesForAi, copyRequestForm, copyKeepsFiles,
   withPayNow, invoiceAmountOf, formInvoiceAmount, hasPart, editChanges } from '../data'
@@ -330,7 +330,7 @@ export default function NewRequest() {
     if (tooBig()) { toast('Attachments are over 30 MB in total. Please compress the PDFs.', 'bad'); return }
     setSending(true)
     const aiCheck = ai.result && !aiStale ? aiFinal() : null
-    const { editOf, ...form } = f                 // Edit request (15-Dec-26): same form number, sent again
+    const { editOf, ...form } = freshForm(f)      // Edit request (15-Dec-26): same form number, sent again
     const orig = editOf ? requests.find((x) => x.formId === editOf) : null
     const changes = orig ? editChanges(orig, form) : null
     let db
@@ -340,7 +340,7 @@ export default function NewRequest() {
           : { db: false }                         // a request that is only in this browser
     } catch (e) { db = { error: e.message } }
     if (db.error) { toast(`${editOf ? 'Not changed' : 'Not submitted'}: ${db.error}`, 'bad'); setSending(false); return }
-    const saved = { ...form, amount: Number(f.amount), amountText: words, lines: linesForSave(f),
+    const saved = { ...form, amount: Number(f.amount), amountText: words, lines: linesForSave(form),
       attachments: f.attachments.map(({ name, size, type, group }) => ({ name, size, type, group: group || 'voucher' })),
       ...(editOf ? { aiCheck: aiCheck || null } : aiCheck && { aiCheck }) }
     const created = editOf ? editRequest(editOf, saved, db.db ? db : null, changes) : submit(saved, db.db ? db : null)
@@ -399,7 +399,7 @@ export default function NewRequest() {
     const d = id && drafts.find((x) => x.draftId === id)
     if (!d || d.draftId === draftId) return
     setDraftId(d.draftId)
-    setF(withLines({ ...empty(user), ...d.form, attachments: [] }))
+    setF(freshForm(withLines({ ...empty(user), ...d.form, attachments: [] })))
     setLoadingDraft(true)
     ;(async () => {
       try {
@@ -458,7 +458,7 @@ export default function NewRequest() {
     if (!r) return
     copyDone.current = id
     setDraftId(null); setAi({ busy: false, error: null, result: null, key: null })
-    setF(withLines({ ...empty(user), ...copyRequestForm(r) }))
+    setF(freshForm(withLines({ ...empty(user), ...copyRequestForm(r) })))
     if (!copyKeepsFiles(r)) return
     setLoadingDraft(true)
     ;(async () => {
@@ -488,7 +488,7 @@ export default function NewRequest() {
     const { formId, status, submittedAt, steps, history, tier, routeSource, requesterId, requesterEmail, filesSaved, dbId,
       aiCheck, editedAt, ...form } = r
     setDraftId(null); setAi({ busy: false, error: null, result: null, key: null })
-    setF(withLines({ ...empty(user), ...form, attachments: [], editOf: formId }))
+    setF(freshForm(withLines({ ...empty(user), ...form, attachments: [], editOf: formId })))
     setLoadingDraft(true)
     ;(async () => {
       try {
@@ -594,7 +594,7 @@ export default function NewRequest() {
                       return (
                         <>
                           <Field label="Sub expense" required={!none}
-                            hint={f.expenseType && !none && SUB_EXPENSES_ARE_SAMPLE ? 'Sample list' : null}>
+                            hint={subs.some((x) => x.sample !== false) ? 'Sample list' : null}>
                             <SearchSelect value={f.subExpense} disabled={!f.expenseType || none}
                               placeholder={!f.expenseType ? 'Choose Expense type first' : none ? 'Not needed' : 'e.g. Fuel, Grab, U9 phone bill…'}
                               options={subs.map((x) => ({ value: x.sub, label: x.sub }))}
@@ -604,7 +604,7 @@ export default function NewRequest() {
                           {(() => {
                             const def = glOf(f.expenseFor, f.expenseType, f.subExpense)
                             const hint = !glEditing && f.glEdited && def ? `Default: ${def.glCode}`
-                              : !glEditing && f.glCode && !f.glEdited && SUB_EXPENSES_ARE_SAMPLE ? 'Sample code' : null
+                              : !glEditing && !f.glEdited ? sampleGlHint(f.glCode) : null
                             const done = () => {
                               const code = (f.glCode || '').trim()
                               setGlEditing(false)
@@ -921,7 +921,7 @@ function SubExpenseLines({ f, lines, onChange, onAmountBlur, infos = [], locked 
                   </Field>
                 </>
               )}
-              <Field label="Sub expense" required={!noSubs} hint={f.expenseType && !noSubs && SUB_EXPENSES_ARE_SAMPLE ? 'Sample list' : null}>
+              <Field label="Sub expense" required={!noSubs} hint={subs.some((x) => x.sample !== false) ? 'Sample list' : null}>
                 <SearchSelect value={l.subExpense} disabled={!f.expenseType || noSubs || locked}
                   placeholder={!f.expenseType ? 'Choose Expense type first' : noSubs ? 'Not needed' : 'e.g. Fuel, Transport…'}
                   options={subs.map((x) => ({ value: x.sub, label: x.sub }))}
@@ -929,7 +929,7 @@ function SubExpenseLines({ f, lines, onChange, onAmountBlur, infos = [], locked 
               </Field>
               {/* GL account: filled from the sub expense. Only steps allowed by STEP_PERMISSIONS may change it
                   (05-Dec-26: Finance only) - the requester cannot */}
-              <Field label="GL account" hint={l.glCode && SUB_EXPENSES_ARE_SAMPLE ? 'Sample code' : null}>
+              <Field label="GL account" hint={sampleGlHint(l.glCode)}>
                 {canStep('REQUESTER', 'edit_gl') ? (
                   <input className="input mono" value={l.glCode} placeholder="—" inputMode="numeric"
                     onChange={(e) => { const glCode = e.target.value.replace(/[^0-9A-Za-z-]/g, ''); put(i, { glCode, glName: glNameOf(glCode), glEdited: !def || glCode !== def.glCode }) }} />

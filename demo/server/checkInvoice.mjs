@@ -38,6 +38,7 @@ import { payeeNames, payeeAccounts } from './payeeBanks.mjs'
 import { saveDraftDb, submitDb, deleteDraftDb, editDb, cancelDb } from './dbRequests.mjs'
 import { aiCheckDb, changeBankDb, changeGlDb, decideDb, loadRequestsDb } from './dbApprovals.mjs'
 import { adminApi } from './admin.mjs'
+import { formLists } from './formLists.mjs'
 import { flushSoon, startMailer } from './mail.mjs'
 
 const MODEL = process.env.AI_MODEL || 'claude-opus-5-5'           // .env AI_MODEL / AI_EFFORT change speed vs care
@@ -308,6 +309,11 @@ export function createApi(env) {
         if (req.method === 'POST' && parts[1] === 'gl' && parts.length === 2) return dbSave('gl', (p) => changeGlDb(db, UPLOADS, p))
         if (req.method === 'POST' && parts[1] === 'bank' && parts.length === 2) return dbSave('bank', (p) => changeBankDb(db, UPLOADS, p))
         if (req.method === 'POST' && parts[1] === 'ai-check' && parts.length === 2) return dbSave('ai-check', (p) => aiCheckDb(db, UPLOADS, p))
+        // the form's lists and rules, as the admin pages left them (31-Dec-26)
+        if (req.method === 'POST' && parts[1] === 'lists' && parts.length === 2) {
+          const p = await readJson(req)
+          return dbCall('lists', () => formLists(db, p.since))
+        }
         // supplier bank accounts (30-Dec-26). POST: supplier names stay out of the address
         if (req.method === 'GET' && parts[1] === 'payee-names' && parts.length === 2) return dbCall('payee names', () => payeeNames(db))
         if (req.method === 'POST' && parts[1] === 'payee-accounts' && parts.length === 2) {

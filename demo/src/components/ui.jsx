@@ -29,7 +29,7 @@ export function ToastProvider({ children }) {
 }
 
 /* ---------------- modal ---------------- */
-export function Modal({ open, onClose, title, subtitle, children, footer }) {
+export function Modal({ open, onClose, title, subtitle, children, footer, size = '' }) {
   useEffect(() => {
     if (!open) return
     const k = (e) => e.key === 'Escape' && onClose?.()
@@ -39,7 +39,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer }) {
   if (!open) return null
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`modal ${size}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <div><h3>{title}</h3>{subtitle && <p className="muted">{subtitle}</p>}</div>
           <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
@@ -71,13 +71,14 @@ export function Empty({ icon: Icon = Info, title, children }) {
   )
 }
 
-export function Field({ label, required, hint, error, children, className = '' }) {
+// as="div" around a dropdown or a switch: a click on the label text must not press its first button
+export function Field({ label, required, hint, error, children, className = '', as: Box = 'label' }) {
   return (
-    <label className={`field ${className}`}>
+    <Box className={`field ${className}`}>
       <span className="field-label">{label}{required && <b className="req">*</b>}</span>
       {children}
       {error ? <span className="field-error">{error}</span> : hint && <span className="field-hint">{hint}</span>}
-    </label>
+    </Box>
   )
 }
 
@@ -119,7 +120,10 @@ export function SearchSelect({ value, options, onChange, placeholder = 'Selectâ€
     return s ? opts.filter((o) => o.label.toLowerCase().includes(s) || (o.meta || '').toLowerCase().includes(s)) : opts
   }, [q, opts])
   const cur = opts.find((o) => o.value === value) || (custom && value ? { label: value } : undefined)
-  useEffect(() => { if (!open) setQ('') }, [open])
+  useEffect(() => {
+    if (!open) setQ('')
+    else if (ref.current?.closest('.modal')) ref.current.querySelector('.ss-pop')?.scrollIntoView({ block: 'nearest' })   // the last box of a window
+  }, [open])
   const typed = custom ? q.replace(/\s+/g, ' ').trim() : ''
   const exact = typed && opts.find((o) => o.label.toLowerCase() === typed.toLowerCase())
   const choose = (v) => { onChange(v); setOpen(false) }

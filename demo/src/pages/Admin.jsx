@@ -1,21 +1,34 @@
-import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Eye, LogOut, Mail, RefreshCw, Send, ShieldCheck } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Navigate, NavLink, useLocation } from 'react-router-dom'
+import { ArrowLeft, BookText, Building2, Eye, History, KeyRound, Landmark, Layers, LogOut, Mail, Menu, RefreshCw, Route, Send, ShieldCheck, Store, Tags, UserCheck } from 'lucide-react'
 import { Empty, Modal, Segmented, Spinner, useToast } from '../components/ui'
+import { AdminCtx, adminApi as api, adminToken, keepAdminToken } from '../lib/adminApi'
 import { fmtDateTime } from '../data'
+import { ChangeHistory, DataPage, Limits, Permissions } from './AdminData'
+import { CheckRoute, RouteList } from './AdminRoutes'
 
-/* Admin page (31-Dec-26): e-mail notifications on / off, for whom, test address or real people, and the list of e-mails.
-   Its own password (ADMIN_PASSWORD in .env): the demo has no real login yet. Server: server/admin.mjs */
-const TOKEN = 'dp-admin-token'
-const read = () => { try { return sessionStorage.getItem(TOKEN) || '' } catch { return '' } }
-const keep = (t) => { try { if (t) sessionStorage.setItem(TOKEN, t); else sessionStorage.removeItem(TOKEN) } catch { /* ignore */ } }
-
-async function api(path, token, body) {
-  const res = await fetch(`/api/admin/${path}`, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token || '' },
-    ...(body && { body: JSON.stringify(body) }) })
-  const out = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-  return res.ok || out.error ? out : { ...out, error: `HTTP ${res.status}` }
-}
+/* Admin pages (31-Dec-26): the setup data (supplier banks, routes, approvers, GL accounts ...) and the e-mail notifications.
+   Only for the admin: its own sign-in (ADMIN_PASSWORD in .env, the demo has no real login yet), and the server answers
+   nothing without it. Server: server/admin.mjs, server/masterData.mjs */
+const data = (area) => <DataPage key={area} area={area} />
+const MENU = [
+  ['Payments', [
+    ['banks', 'Supplier banks', Landmark, [['Bank accounts', () => data('banks')], ['Contacts', () => data('contacts')]]],
+    ['suppliers', 'Suppliers', Store, [['', () => data('suppliers')]]],
+    ['gl', 'GL accounts', BookText, [['Sub expenses', () => data('gl')], ['Supplier form', () => data('supplierGl')]]]]],
+  ['Approval', [
+    ['routes', 'Approval routes', Route, [['Supporting', () => <RouteList key="s" area="supporting" />], ['Marketing', () => <RouteList key="m" area="marketing" />],
+      ['Supplier', () => data('supplierRoute')], ['Charged to', () => data('chargedTo')], ['Check a route', () => <CheckRoute />]]],
+    ['approvers', 'Approvers', UserCheck, [['', () => data('approvers')]]],
+    ['branches', 'Branches', Building2, [['', () => data('branches')]]],
+    ['limits', 'Amount limits', Layers, [['', () => <Limits />]]],
+    ['types', 'Expense types', Tags, [['', () => data('expenseTypes')]]],
+    ['permissions', 'Who may do what', KeyRound, [['', () => <Permissions />]]]]],
+  ['System', [
+    ['email', 'Email notifications', Mail, [['', (p) => <div className="adm"><EmailSettings {...p} /></div>]]],
+    ['history', 'Change history', History, [['', () => <ChangeHistory />]]]]],
+]
+const PAGES = MENU.flatMap(([, items]) => items)
 
 const STATUS = { SENT: ['Sent', 'good'], QUEUED: ['Waiting', 'info'], SENDING: ['Sending', 'info'], FAILED: ['Failed', 'bad'], SKIPPED: ['Not sent', 'neutral'] }
 const EVENT = { SUBMITTED: 'New form', RESUBMITTED: 'Form changed', APPROVED: 'Approved', REJECTED: 'Rejected', PAID: 'Paid', TEST: 'Test' }
@@ -31,49 +44,90 @@ function Switch({ on, label, hint, disabled, onChange }) {
 }
 
 export default function Admin() {
-  const nav = useNavigate()
   const toast = useToast()
-  const [token, setToken] = useState(read)
-  const signOut = useCallback(() => { keep(''); setToken('') }, [])
+  const loc = useLocation()
+  const [token, setToken] = useState(adminToken)
+  const [menu, setMenu] = useState(false)
+  const [tab, setTab] = useState({})                     // the tab of each page
+  const signOut = useCallback(() => { keepAdminToken(''); setToken('') }, [])
+  const ctx = useMemo(() => ({ token, signOut, call: async (path, body) => {
+    const out = await api(path, token, body).catch(() => ({ error: 'The server does not answer. Try again.' }))
+    if (out.signIn) signOut()
+    return out
+  } }), [token, signOut])
+  if (!token) return <AdminLogin onToken={(t) => { keepAdminToken(t); setToken(t) }} />
 
+  const at = loc.pathname.split('/')[2] || ''
+  const page = PAGES.find(([k]) => k === at)
+  if (!page) return <Navigate to="/admin/banks" replace />
+  const [, title, , tabs] = page
+  const i = tab[at] || 0
   return (
-    <div className="menu-page">
-      <header className="menu-top">
-        <div className="brand">
-          <div className="brand-mark"><ShieldCheck size={20} /></div>
-          <div><div className="brand-name ink">Direct Payment</div><div className="brand-sub muted">Admin</div></div>
-        </div>
-        <div className="menu-user">
-          <button className="btn ghost sm" onClick={() => nav('/menu')}><ArrowLeft size={15} />Back to the website</button>
-          {token && <button className="btn ghost sm" onClick={() => { api('logout', token, {}).catch(() => {}); signOut() }}><LogOut size={15} />Sign out</button>}
-        </div>
-      </header>
-      <main className="menu-main adm">
-        {token ? <EmailSettings token={token} signOut={signOut} toast={toast} /> : <AdminLogin onToken={(t) => { keep(t); setToken(t) }} />}
-      </main>
-    </div>
+    <AdminCtx.Provider value={ctx}>
+      <div className={`shell ${menu ? 'menu-open' : ''}`} onClick={() => menu && setMenu(false)}>
+        <aside className="rail">
+          <div className="brand"><div className="brand-mark"><ShieldCheck size={20} /></div>
+            <div className="brand-text"><div className="brand-name">Direct Payment</div><div className="brand-sub">Admin</div></div></div>
+          <nav>
+            {MENU.map(([group, items]) => [<div key={group} className="nav-group">{group}</div>,
+              ...items.map(([k, label, Icon]) => <NavLink key={k} to={`/admin/${k}`} className="nav" title={label}><Icon size={18} /><span className="nav-label">{label}</span></NavLink>)])}
+          </nav>
+          <div className="rail-foot">
+            <NavLink to="/menu" className="nav signout"><ArrowLeft size={17} /><span className="nav-label">Back to the website</span></NavLink>
+            <button className="nav signout" onClick={() => { api('logout', token, {}).catch(() => {}); signOut() }}><LogOut size={17} /><span className="nav-label">Sign out</span></button>
+          </div>
+        </aside>
+        <div className="scrim" />
+        <main className="main">
+          <header className="topbar">
+            <button className="icon-btn menu-btn" aria-label="Open menu" onClick={(e) => { e.stopPropagation(); setMenu(true) }}><Menu size={20} /></button>
+            <div><div className="crumb">Admin</div><h1>{title}</h1></div>
+          </header>
+          <div className="content"><div className="page">
+            {tabs.length > 1 && <div><Segmented value={String(i)} options={tabs.map(([label], n) => ({ value: String(n), label }))} onChange={(n) => setTab((x) => ({ ...x, [at]: Number(n) }))} /></div>}
+            {tabs[i][1]({ token, signOut, toast })}
+          </div></div>
+        </main>
+      </div>
+    </AdminCtx.Provider>
   )
 }
 
+const NAME = 'dp-admin-name'
 function AdminLogin({ onToken }) {
+  const [name, setName] = useState(() => { try { return localStorage.getItem(NAME) || '' } catch { return '' } })
   const [password, setPassword] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const go = async (e) => {
     e.preventDefault()
     setBusy(true); setError(null)
-    const out = await api('login', '', { password }).catch((x) => ({ error: x.message }))
+    const out = await api('login', '', { password, name: name.trim() }).catch((x) => ({ error: x.message }))
     setBusy(false)
-    if (out.token) onToken(out.token); else setError(out.error || 'Not signed in')
+    if (!out.token) { setError(out.error || 'Not signed in'); return }
+    try { localStorage.setItem(NAME, name.trim()) } catch { /* ignore */ }
+    onToken(out.token)
   }
   return (
-    <form className="card section adm-login" onSubmit={go}>
-      <h2>Admin sign-in</h2>
-      <label className="field"><span className="field-label">Admin password</span>
-        <input className="input" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-      {error && <div className="alert bad">{error}</div>}
-      <button className="btn primary" disabled={!password || busy}>{busy ? <Spinner /> : <ShieldCheck size={16} />}Sign in</button>
-    </form>
+    <div className="menu-page">
+      <header className="menu-top">
+        <div className="brand"><div className="brand-mark"><ShieldCheck size={20} /></div>
+          <div><div className="brand-name ink">Direct Payment</div><div className="brand-sub muted">Admin</div></div></div>
+        <div className="menu-user"><NavLink to="/menu" className="btn ghost sm"><ArrowLeft size={15} />Back to the website</NavLink></div>
+      </header>
+      <main className="menu-main">
+        <form className="card section adm-login" onSubmit={go}>
+          <h2>Admin sign-in</h2>
+          <label className="field"><span className="field-label">Your name</span>
+            <input className="input" autoComplete="name" autoFocus={!name} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+            <span className="field-hint">Shown in the change history</span></label>
+          <label className="field"><span className="field-label">Admin password</span>
+            <input className="input" type="password" autoComplete="current-password" autoFocus={!!name} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          {error && <div className="alert bad" role="alert">{error}</div>}
+          <button className="btn primary" disabled={!password || !name.trim() || busy}>{busy ? <Spinner /> : <ShieldCheck size={16} />}Sign in</button>
+        </form>
+      </main>
+    </div>
   )
 }
 

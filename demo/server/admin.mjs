@@ -1,26 +1,29 @@
-// 31-Dec-26  Admin page: e-mail notifications on / off (dp.email_settings) and the list of e-mails (dp.email_log).
+// 31-Dec-26  Admin pages: e-mail notifications on / off (dp.email_settings), the list of e-mails (dp.email_log) and the setup data
+// (masterData.mjs). Everything here except the sign-in itself needs an admin session: nobody else gets an answer.
 // The website has no real login yet, so this page has its own password: ADMIN_PASSWORD in .env (8 characters or more).
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { finish, flushMail, isEmail, mailServer, mailTables, personOf } from './mail.mjs'
+import { masterData } from './masterData.mjs'
 
 const HOURS = 8
-const sessions = new Map()                             // token -> end time; a restart signs the admin out
+const sessions = new Map()                             // token -> { end, name }; a restart signs the admin out
 let wrong = []                                         // times of wrong passwords
 const hash = (s) => createHash('sha256').update(String(s)).digest()
 
-export function adminLogin(env, password) {
+// name = who it is, for the change history (everybody shares the one admin password)
+export function adminLogin(env, password, name) {
   const real = String(env.ADMIN_PASSWORD || '')
   if (real.length < 8) return [503, { error: 'The admin page is not set up yet: put ADMIN_PASSWORD (8 characters or more) in demo/.env and restart the website.' }]
   const now = Date.now()
   wrong = wrong.filter((t) => now - t < 5 * 60_000)
   if (wrong.length >= 5) return [429, { error: 'Too many wrong passwords. Please wait 5 minutes.' }]
   if (!timingSafeEqual(hash(password ?? ''), hash(real))) { wrong.push(now); return [401, { error: 'Wrong password' }] }
-  for (const [t, end] of sessions) if (end < now) sessions.delete(t)
+  for (const [t, s] of sessions) if (s.end < now) sessions.delete(t)
   const token = randomBytes(32).toString('hex')
-  sessions.set(token, now + HOURS * 3600_000)
+  sessions.set(token, { end: now + HOURS * 3600_000, name: String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 100) })
   return [200, { token }]
 }
-const isAdmin = (req) => (sessions.get(String(req.headers['x-admin-token'] || '')) || 0) > Date.now()
+const adminOf = (req) => { const s = sessions.get(String(req.headers['x-admin-token'] || '')); return s && s.end > Date.now() ? s : null }
 
 const LIST = `SELECT email_id::int AS id, form_id, audience, event, to_name, to_email, sent_to, subject, status, note, attempts,
                      created_at::timestamptz AS created_at, sent_at::timestamptz AS sent_at FROM dp.email_log`
@@ -34,10 +37,12 @@ async function state(db, env) {
 
 // parts = the address after /api/admin
 export async function adminApi(req, res, parts, { db, env, send, readJson }) {
-  if (req.method === 'POST' && parts[0] === 'login') return send(res, ...adminLogin(env, (await readJson(req)).password))
-  if (!isAdmin(req)) return send(res, 401, { error: 'Please sign in', signIn: true })
+  if (req.method === 'POST' && parts[0] === 'login') { const p = await readJson(req); return send(res, ...adminLogin(env, p.password, p.name)) }
+  const admin = adminOf(req)
+  if (!admin) return send(res, 401, { error: 'Please sign in', signIn: true })
   if (req.method === 'POST' && parts[0] === 'logout') { sessions.delete(req.headers['x-admin-token']); return send(res, 200, {}) }
   if (!db) return send(res, 200, { db: false })
+  if (parts[0] === 'data') return send(res, ...(await masterData(db, req.method, parts.slice(1), req.method === 'POST' ? await readJson(req) : null, admin.name)))
   try {
     if (!(await mailTables(db))) return send(res, 409, { db: true, error: 'Email notifications are not set up in the database yet: run db/01h_dp_upgrade_v131.sql, then refresh.' })
     if (req.method === 'GET' && parts[0] === 'email' && parts.length === 1) return send(res, 200, await state(db, env))

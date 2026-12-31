@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { CreditCard, FilePlus2, ListChecks, Inbox, Files, LayoutGrid, LogOut, Menu, Lightbulb, RotateCcw, Route, PanelLeft, Mail } from 'lucide-react'
+import { CreditCard, FilePlus2, ListChecks, Inbox, Files, LayoutGrid, LogOut, Menu, Lightbulb, RotateCcw, Route, PanelLeft, ShieldCheck } from 'lucide-react'
 import { useDemo } from '../App'
 import { actsOn } from '../data'
+import { adminToken } from '../lib/adminApi'
 
 const TITLES = {
   '/new': ['Raise', 'New direct payment'],
@@ -14,7 +15,7 @@ const TITLES = {
 }
 
 export default function Layout() {
-  const { user, requests, drafts, signOut, reset, dbOn, loadError } = useDemo()
+  const { user, requests, drafts, signOut, reset, dbOn, loadError, listsError } = useDemo()
   const loc = useLocation()
   const [menu, setMenu] = useState(false)
   // left menu can shrink to icons only, so the form gets more room (user, 30-Nov-26); remembered on this PC
@@ -63,8 +64,9 @@ export default function Layout() {
           <NavLink to="/how" className="nav" title="How 5 forms become 1"><Lightbulb size={18} />{L('How 5 forms become 1')}</NavLink>
           <NavLink to="/routes" className="nav" title="Sample approval routes"><Route size={18} />{L('Sample approval routes')}</NavLink>
           {!dbOn && <button className="nav" onClick={reset} title="Reset demo data"><RotateCcw size={18} />{L('Reset demo data')}</button>}
-          <div className="nav-group">Admin</div>
-          <NavLink to="/admin" className="nav" title="Email notifications"><Mail size={18} />{L('Email notifications')}</NavLink>
+          {/* only while an admin is signed in here; others open the admin pages from the sign-in page, with the password */}
+          {adminToken() && <><div className="nav-group">Admin</div>
+            <NavLink to="/admin" className="nav" title="Admin pages"><ShieldCheck size={18} />{L('Admin pages')}</NavLink></>}
         </nav>
         <div className="rail-foot">
           <div className="me">
@@ -89,7 +91,8 @@ export default function Layout() {
             <span className="demo-chip">DEMO</span>
           </div>
         </header>
-        <div className="content">{loadError && <div className="alert bad" style={{ margin: '0 0 12px' }}>Requests could not be loaded: {loadError}</div>}<Outlet /></div>
+        <div className="content">{loadError && <div className="alert bad" style={{ margin: '0 0 12px' }}>Requests could not be loaded: {loadError}</div>}
+          {listsError && !loadError && <div className="alert bad" style={{ margin: '0 0 12px' }}>The lists could not be loaded from the database, so the form shows older ones: {listsError}</div>}<Outlet /></div>
       </main>
     </div>
   )
