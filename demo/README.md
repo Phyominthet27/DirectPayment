@@ -1,7 +1,7 @@
 # Direct Payment – demo
 
 One website for the 5 Direct Payment Power Apps (HO, Marketing, Supplier, BR, Marketing BR).
-Front end only: fake users and fake requests, nothing is sent anywhere. Same look as Promotion Approval
+Fake users. Without a database: fake requests in the browser, nothing is sent anywhere. Same look as Promotion Approval
 (`src/styles.css` is copied from PromotionApprovalForm/frontend).
 
 ## Run
@@ -21,7 +21,33 @@ approval route from `dp.route_preview` (tag "Database"). Empty `DB_HOST` = the d
 Save draft writes `dp.requests` (DRAFT) + lines, files, invoice payments, AI check; Submit calls `dp.submit_request`
 (form number + `dp.steps`). If the database refuses, the request is not submitted and the reason is shown.
 Edit request / Cancel request (requester, before anyone acts): `dp.reopen_request` + `dp.submit_request` (same form
-number) / `dp.cancel_request`. Approve / reject are still in the browser only.
+number) / `dp.cancel_request`.
+Since 31-Dec-26 every screen reads the requests from the database, and approve / reject / paid (`dp.decide_step`), the GL
+and bank changes and the approver's AI check are saved there (`server/dbApprovals.mjs`). Needs `db/01h_dp_upgrade_v131.sql`.
+
+## Email notifications
+| When | Who gets an email |
+|---|---|
+| Submit, or an edited form sent again | the first approver of the route only (and the temporary approver of that step, if there is one) |
+| Approve | the next approver + the requester |
+| Reject | the requester, with the reason |
+| Mark as paid | the requester |
+
+Each email has an overview of the form (no bank account numbers) and **Open form**, which opens `APP_URL/#/requests/<form number>`.
+
+To turn it on:
+1. Run `db/01h_dp_upgrade_v131.sql` in the database.
+2. Fill in `ADMIN_PASSWORD`, `APP_URL`, `MAIL_FROM` and one way to send (SMTP or Microsoft 365) in `.env`; restart.
+3. Open `#/admin`, type your own address as the test address, switch **Send emails** on, and submit a form.
+4. When it works, choose **The real people** there.
+
+Emails start switched off and in test mode, so the real approvers get nothing by accident. They are sent after the request is
+saved: a mail problem never stops a request. A failed email is tried 3 times, then listed on the admin page with the reason and
+**Send again**. Code: `server/mail.mjs`, `server/admin.mjs`, `src/pages/Admin.jsx`.
+
+**There is no real login yet.** Anyone who can open the website can pick a demo user, approve, and see every request. The
+requesters are demo users without a mailbox, so in "real people" mode only approvers get emails. Add the company login before go-live;
+then call `dp.decide_step` with `p_demo = FALSE` (`server/dbApprovals.mjs`), so only the step's own approver can decide.
 
 ## The idea
 Two questions replace 5 apps:

@@ -1,5 +1,5 @@
-import { createContext, useContext, useRef, useState } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import DemoLogin from './pages/DemoLogin'
 import MainMenu from './pages/MainMenu'
@@ -9,20 +9,56 @@ import Approvals from './pages/Approvals'
 import RequestDetail from './pages/RequestDetail'
 import HowItWorks from './pages/HowItWorks'
 import SampleRoutes from './pages/SampleRoutes'
+import Admin from './pages/Admin'
 import { dbPayload, dbSubmit, dbDeleteDraft, dbCancel, stepsFromDb } from './lib/dbSave'
+import { dbRequests, dbSaveOn, fromDb } from './lib/dbLoad'
 import { USERS, routeFor, loadRequests, nextFormId, resetRequests, saveRequests, loadDrafts, saveDrafts, amountInWords, linesForSave, billToOf } from './data'
 
 const Ctx = createContext(null)
 export const useDemo = () => useContext(Ctx)
 
 export default function App() {
+  const loc = useLocation()
   const [user, setUser] = useState(() => {
     try { return USERS.find((u) => u.id === sessionStorage.getItem('dp-demo-user')) || null } catch { return null }
   })
   const [requests, setRequests] = useState(loadRequests)
   // the ref always holds the latest list, so several submits in a row (drafts) each get their own form number
   const reqRef = useRef(requests)
-  const update = (fn) => { const next = fn(reqRef.current); reqRef.current = next; saveRequests(next); setRequests(next) }
+  /* 31-Dec-26: with a database, the requests come from it (every person sees the same ones, an e-mail link opens on any PC);
+     the browser's own list (samples) is used only without one. mode: null = asking the server, 'db', 'local' */
+  const modeRef = useRef(null)
+  const [mode, setMode] = useState(null)
+  const [loadError, setLoadError] = useState(null)
+  const setAll = (next) => { reqRef.current = next; setRequests(next) }
+  const changes = useRef(0)                       // a list asked for before a change here is old: ask again
+  const version = useRef(null)
+  const update = (fn) => { changes.current++; const next = fn(reqRef.current); if (modeRef.current !== 'db') saveRequests(next); setAll(next) }
+  const refresh = async () => {
+    const before = changes.current
+    const out = await dbRequests(version.current).catch(() => (modeRef.current === 'db' ? { error: 'The server does not answer' } : { db: false }))
+    if (out.db === false || (out.error && out.db === undefined && modeRef.current !== 'db')) { modeRef.current = 'local'; setMode('local'); return }
+    if (modeRef.current !== 'db') { modeRef.current = 'db'; setAll([]) }
+    if (!out.error && !out.same && before !== changes.current) return refresh()
+    if (!out.error && !out.same) { version.current = out.version; setAll(out.requests.map(fromDb)) }
+    setLoadError(out.error || null)
+    setMode('db')
+  }
+  useEffect(() => {
+    refresh()
+    const ask = () => { if (!document.hidden && modeRef.current !== 'local') refresh() }
+    const t = setInterval(ask, 30_000)
+    window.addEventListener('focus', ask)
+    return () => { clearInterval(t); window.removeEventListener('focus', ask) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // approve / reject, GL, Cashier's bank, AI check: saved in the database; the answer is the request as it is now
+  const saveOn = async (formId, what, body) => {
+    const r0 = reqRef.current.find((r) => r.formId === formId)
+    const out = await dbSaveOn(what, r0, user, body)
+    if (out.request) update((list) => list.map((r) => (r.formId === formId ? fromDb(out.request) : r)))
+    else refresh()                                // e.g. somebody else decided first: show it
+    return out.request ? {} : { error: out.error || 'Not saved' }
+  }
 
   const [drafts, setDrafts] = useState(loadDrafts)
   const draftRef = useRef(drafts)
@@ -76,8 +112,14 @@ export default function App() {
     return created
   }
 
-  // Approve / reject the pending step. Cashier approving = PAID.
-  const decide = (formId, approve, comment) => update((list) => list.map((r) => {
+  // Approve / reject the pending step. Cashier approving = PAID. -> { error } when the database refuses
+  const decide = async (formId, approve, comment) => {
+    const r0 = reqRef.current.find((r) => r.formId === formId)
+    if (r0?.dbId) return saveOn(formId, 'decide', { stepNo: r0.steps.find((s) => s.status === 'PENDING')?.stepNo, approve, comment })
+    decideLocal(formId, approve, comment)
+    return {}
+  }
+  const decideLocal = (formId, approve, comment) => update((list) => list.map((r) => {
     if (r.formId !== formId) return r
     const now = new Date().toISOString()
     const i = r.steps.findIndex((s) => s.status === 'PENDING')
@@ -137,13 +179,15 @@ export default function App() {
   // small changes to one request (AI check result, files saved, ...)
   const patchRequest = (formId, patch) => update((list) => list.map((r) => (r.formId === formId ? { ...r, ...patch } : r)))
 
-  const reset = () => { const list = resetRequests(); reqRef.current = list; setRequests(list); draftRef.current = []; setDrafts([]) }
+  const reset = () => { const list = resetRequests(); if (modeRef.current !== 'db') setAll(list); draftRef.current = []; setDrafts([]) }
 
+  if (loc.pathname === '/admin') return <Admin />             // its own password, no demo user needed
   if (!user) return <DemoLogin onPick={signIn} />
+  if (!mode) return <div className="page muted">Loading…</div>
 
   const home = user.isApprover ? '/inbox' : '/new'
   return (
-    <Ctx.Provider value={{ user, requests, submit, decide, patchRequest, reset, signOut, canCancel, cancelRequest, editRequest,
+    <Ctx.Provider value={{ user, requests, submit, decide, saveOn, dbOn: mode === 'db', loadError, patchRequest, reset, signOut, canCancel, cancelRequest, editRequest,
       drafts: drafts.filter((d) => d.requesterId === user.id), saveDraft, deleteDraft, submitDraft }}>
       <Routes>
         <Route path="/menu" element={<MainMenu />} />

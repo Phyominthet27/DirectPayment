@@ -36,6 +36,9 @@ import { expandAttachment } from './containers.mjs'
 import { dbPool, dbRoute } from './db.mjs'
 import { payeeNames, payeeAccounts } from './payeeBanks.mjs'
 import { saveDraftDb, submitDb, deleteDraftDb, editDb, cancelDb } from './dbRequests.mjs'
+import { aiCheckDb, changeBankDb, changeGlDb, decideDb, loadRequestsDb } from './dbApprovals.mjs'
+import { adminApi } from './admin.mjs'
+import { flushSoon, startMailer } from './mail.mjs'
 
 const MODEL = process.env.AI_MODEL || 'claude-opus-5-5'           // .env AI_MODEL / AI_EFFORT change speed vs care
 const EFFORT = process.env.AI_EFFORT || 'low'          // user 01-Dec-26: low effort (about a third faster than high)
@@ -205,7 +208,10 @@ async function loadFiles(formId) {
 let client = null
 
 /* ---------------- the middleware ---------------- */
+let filesSeq = Date.now()                          // changes when files are saved: the browsers then load the list again
+
 export function createApi(env) {
+  startMailer(() => dbPool(env), env)
   return async function api(req, res, next) {
     const url = new URL(req.url, 'http://x')
     const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)   // mounted at /api
@@ -227,6 +233,7 @@ export function createApi(env) {
             group: f.group === 'other' ? 'other' : 'voucher' })
         }
         await fs.writeFile(path.join(dir, 'files.json'), JSON.stringify(meta))
+        filesSeq++
         return send(res, 200, { saved: meta.length })
       }
 
@@ -246,6 +253,7 @@ export function createApi(env) {
         // the demo restarts form numbers after "Reset demo data": keep the old folder under another name (nothing is deleted)
         if (await fs.stat(target).then(() => true, () => false)) await fs.rename(target, `${target}-old-${Date.now()}`)
         await fs.rename(path.join(UPLOADS, from), target)
+        filesSeq++
         return send(res, 200, { moved: true })
       }
 
@@ -269,6 +277,9 @@ export function createApi(env) {
         return res.end(await fs.readFile(path.join(UPLOADS, formId, m.stored)))
       }
 
+      // ---- admin page: e-mail notifications on / off (31-Dec-26)
+      if (parts[0] === 'admin') return adminApi(req, res, parts.slice(1), { db: dbPool(env), env, send, readJson })
+
       // ---- database (14-Dec-26): the approval route from dp.route_preview. No DB_HOST in .env -> { db: false }
       if (parts[0] === 'db') {
         const db = dbPool(env)
@@ -287,6 +298,16 @@ export function createApi(env) {
           try { return send(res, 200, { db: true, ...(await fn()) }) }
           catch (e) { console.log(`[db] ${what}: ${e.message}`); return send(res, 422, { db: true, error: e.message }) }
         }
+        // requests for every screen + what approvers save (31-Dec-26); after a submit / decision the e-mails go out
+        const dbSave = (what, fn) => dbCall(what, async () => { const out = await fn(await readJson(req)); flushSoon(db, env); return out })
+        if (req.method === 'POST' && parts[1] === 'requests' && parts.length === 2) {
+          const p = await readJson(req)
+          return dbCall('requests', () => loadRequestsDb(db, UPLOADS, p.since, filesSeq))
+        }
+        if (req.method === 'POST' && parts[1] === 'decide' && parts.length === 2) return dbSave('decide', (p) => decideDb(db, UPLOADS, p))
+        if (req.method === 'POST' && parts[1] === 'gl' && parts.length === 2) return dbSave('gl', (p) => changeGlDb(db, UPLOADS, p))
+        if (req.method === 'POST' && parts[1] === 'bank' && parts.length === 2) return dbSave('bank', (p) => changeBankDb(db, UPLOADS, p))
+        if (req.method === 'POST' && parts[1] === 'ai-check' && parts.length === 2) return dbSave('ai-check', (p) => aiCheckDb(db, UPLOADS, p))
         // supplier bank accounts (30-Dec-26). POST: supplier names stay out of the address
         if (req.method === 'GET' && parts[1] === 'payee-names' && parts.length === 2) return dbCall('payee names', () => payeeNames(db))
         if (req.method === 'POST' && parts[1] === 'payee-accounts' && parts.length === 2) {
@@ -298,14 +319,8 @@ export function createApi(env) {
           return dbCall('draft', () => saveDraftDb(db, p))
         }
         if (req.method === 'DELETE' && parts[1] === 'draft' && parts.length === 3) return dbCall('delete draft', () => deleteDraftDb(db, parts[2]))
-        if (req.method === 'POST' && parts[1] === 'submit' && parts.length === 2) {
-          const p = await readJson(req)
-          return dbCall('submit', () => submitDb(db, p))
-        }
-        if (req.method === 'POST' && parts[1] === 'edit' && parts.length === 2) {
-          const p = await readJson(req)
-          return dbCall('edit', () => editDb(db, p))
-        }
+        if (req.method === 'POST' && parts[1] === 'submit' && parts.length === 2) return dbSave('submit', (p) => submitDb(db, p))
+        if (req.method === 'POST' && parts[1] === 'edit' && parts.length === 2) return dbSave('edit', (p) => editDb(db, p))
         if (req.method === 'POST' && parts[1] === 'cancel' && parts.length === 2) {
           const p = await readJson(req)
           return dbCall('cancel', () => cancelDb(db, p))

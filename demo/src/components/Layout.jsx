@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { CreditCard, FilePlus2, ListChecks, Inbox, Files, LayoutGrid, LogOut, Menu, Lightbulb, RotateCcw, Route, PanelLeft } from 'lucide-react'
+import { CreditCard, FilePlus2, ListChecks, Inbox, Files, LayoutGrid, LogOut, Menu, Lightbulb, RotateCcw, Route, PanelLeft, Mail } from 'lucide-react'
 import { useDemo } from '../App'
 import { actsOn } from '../data'
 
@@ -14,7 +14,7 @@ const TITLES = {
 }
 
 export default function Layout() {
-  const { user, requests, drafts, signOut, reset } = useDemo()
+  const { user, requests, drafts, signOut, reset, dbOn, loadError } = useDemo()
   const loc = useLocation()
   const [menu, setMenu] = useState(false)
   // left menu can shrink to icons only, so the form gets more room (user, 30-Nov-26); remembered on this PC
@@ -62,7 +62,9 @@ export default function Layout() {
           <div className="nav-group">Demo</div>
           <NavLink to="/how" className="nav" title="How 5 forms become 1"><Lightbulb size={18} />{L('How 5 forms become 1')}</NavLink>
           <NavLink to="/routes" className="nav" title="Sample approval routes"><Route size={18} />{L('Sample approval routes')}</NavLink>
-          <button className="nav" onClick={reset} title="Reset demo data"><RotateCcw size={18} />{L('Reset demo data')}</button>
+          {!dbOn && <button className="nav" onClick={reset} title="Reset demo data"><RotateCcw size={18} />{L('Reset demo data')}</button>}
+          <div className="nav-group">Admin</div>
+          <NavLink to="/admin" className="nav" title="Email notifications"><Mail size={18} />{L('Email notifications')}</NavLink>
         </nav>
         <div className="rail-foot">
           <div className="me">
@@ -87,7 +89,7 @@ export default function Layout() {
             <span className="demo-chip">DEMO</span>
           </div>
         </header>
-        <div className="content"><Outlet /></div>
+        <div className="content">{loadError && <div className="alert bad" style={{ margin: '0 0 12px' }}>Requests could not be loaded: {loadError}</div>}<Outlet /></div>
       </main>
     </div>
   )

@@ -470,3 +470,16 @@ textarea.input.auto-grow { resize: none; overflow: hidden; min-height: 44px; lin
   .detail .tl { padding-bottom: 4px; }
   .detail .tl-role, .detail .tl-when { display: inline-block; margin-right: 8px; }
 }
+
+/* Admin page: e-mail notifications (31-Dec-26) */
+.adm { max-width: 860px; margin: 0 auto; display: grid; gap: 16px; }
+.adm-login { max-width: 420px; width: 100%; margin: 24px auto; display: grid; gap: 14px; }
+.adm-switch { display: flex; align-items: center; gap: 16px; padding: 13px 0; border-top: 1px solid var(--line-2); }
+.adm-switch small, .adm-mail small { display: block; }
+.adm-row { display: flex; gap: 10px; align-items: flex-end; margin-top: 14px; }
+.adm-gap { margin-top: 14px; }
+.adm-mail { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-2); font-size: 13.5px; }
+.adm-mail .grow { min-width: 0; overflow-wrap: anywhere; }
+.adm-view { width: 100%; height: 62vh; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; }
+.demo-user.fits { border-color: var(--brand); }
+@media (max-width: 640px) { .adm-row, .adm-mail { flex-wrap: wrap; } }

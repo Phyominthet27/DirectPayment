@@ -47,18 +47,24 @@ export function dbPayload(f, aiCheck, user, { dbId = null, folder = null } = {})
       pay_percent: p.pct, pay_amount: p.paying, line_no: n >= 0 ? n + 1 : null, file_name: cut(i.file_name, 255), page: Number(i.page) || null }
   })
 
-  // dp.ai_checks: the requester's "Check with AI" (information only)
-  const cmp = aiCheck ? compare(aiCheck, Number(f.amount)) : null
-  const ai = cmp && {
+  // a request loaded from the database has line ids L1, L2 ...: the AI's "this invoice pays that line" must use the same (31-Dec-26)
+  const lineId = new Map(lines.map((l) => [l.id, `L${l.lineNo}`]))
+  const kept = aiCheck?.invoices ? { ...aiCheck, invoices: aiCheck.invoices.map((i) => (lineId.has(i.line_id) ? { ...i, line_id: lineId.get(i.line_id) } : i)) } : aiCheck
+  return { dbId, folder, request, lines: dbLines, files, invoices, aiCheck: kept ? aiRow(kept, f.amount, cur) : null, copiedFrom: f.copiedFrom || null }
+}
+
+// dp.ai_checks: "Check with AI" of the requester, or of an approver (information only)
+export function aiRow(aiCheck, amount, currency = 'MMK') {
+  const cmp = compare(aiCheck, Number(amount))
+  return {
     status: ['match', 'different', 'unclear', 'no_invoice'].includes(cmp.status) ? cmp.status : 'unclear',
-    form_amount: cmp.amount || null, invoice_sum: cmp.sum, currency: cur, difference: cmp.difference,
+    form_amount: cmp.amount || null, invoice_sum: cmp.sum, currency, difference: cmp.difference,
     needs_human_validation: !!aiCheck.needsHumanValidation, reasons: aiCheck.reasons || null,
     cant_read: aiCheck.cantRead || null, model: cut(aiCheck.model, 60), result: aiCheck,
   }
-  return { dbId, folder, request, lines: dbLines, files, invoices, aiCheck: ai }
 }
 
-async function call(url, body, method = 'POST') {
+export async function call(url, body, method = 'POST') {
   const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) })
   const out = await res.json().catch(() => ({}))
   if (!res.ok && !out.error) out.error = `HTTP ${res.status}`

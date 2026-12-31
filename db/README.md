@@ -12,6 +12,7 @@ Run these in database **processapproval**, in this order (pgAdmin, DBeaver or ps
 | `01e_dp_upgrade_v128.sql` | Only if v1.27 was already run: Bill to for PG = "Pahtama Group". |
 | `01f_dp_upgrade_v129.sql` | Only if v1.28 was already run: Principal + Brand optional on Supporting lines; Cashier may change the payee bank (`dp.change_line_bank` / `dp.change_request_bank`). |
 | `01g_dp_upgrade_v130.sql` | Every database, new ones too, after the files above: supplier bank accounts (`dp.payee_banks` per supplier, `dp.payee_contacts`). Run it **before** the website that needs it. |
+| `01h_dp_upgrade_v131.sql` | Every database, new ones too, after `01f`: approve / reject (`dp.decide_step`) and email notifications (`dp.email_settings`, `dp.email_log`). Safe to run again. Run it **before** the website that needs it. |
 | `02_dp_starting_data.sql` | Lists, amount tiers, approvers, branches, suppliers, approval rules. Can be run again; requests are not touched. |
 | `03_dp_check_routes.sql` | Read-only check: `dp.route_preview()` vs the demo's routes. The last result must say **mismatches = 0**. |
 
@@ -31,11 +32,13 @@ psql -h <host> -p <port> -U <user> -d processapproval -v ON_ERROR_STOP=1 -f 01_d
 - **Rules:** `approvers`, `amount_tiers`, `rule_supporting`, `branches` (BICApproversList + HO cashier), `rule_marketing`, `rule_charged_to`, `rule_supplier`, `suppliers`
 - **Lists:** `lists`, `expense_types`, `sub_expense_types` (**sample GL codes** until the real GL mapping comes), `payee_banks` (supplier bank accounts, only `is_active` rows are offered; the real rows are **never** in this repository), `payee_contacts`, view `v_marketing_brands`
 - **Requests:** `requests` (drafts = status `DRAFT`), `request_lines`, `steps`, `files`, `ai_checks`, `invoice_payments`, `history`
+- **Emails:** `email_settings` (one row: the switches of the admin page), `email_log` (each email: waiting, sent, failed, skipped)
 
 ## Functions
 - `dp.tier_of(amount, currency)` → `'T2'`
 - `dp.route_preview(kind, branch_code, bu, expense_type, department, principal, brand, amount, currency, budget_source)` → the approval chain
 - `dp.submit_request(request_id, by_email)` → checks the draft, gives the form number (`DPF-HO-50001`), copies the chain into `steps`
+- `dp.decide_step(request_id, step_no, approve, by_email, remarks, demo)` → approves / rejects the waiting step; the last step = `PAID`
 
 ## Before go-live
 - `SELECT setval('dp.form_no_seq', <last Power Apps number>);` so numbers continue from the old apps

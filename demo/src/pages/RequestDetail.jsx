@@ -7,6 +7,7 @@ import AiCheckResult, { HumanCheckPill } from '../components/AiCheck'
 import { bankChoices, noAccountText, usePayeeAccounts } from '../lib/payeeBanks'
 import AiProgress from '../components/AiProgress'
 import useStickySide from '../components/useStickySide'
+import { aiBody } from '../lib/dbLoad'
 import { KINDS, branchName, currencyName, daysSince, fmtDateTime, money, invoicePaymentsIn, canStep, glNameOf, leftToPay, usesLines, linesForAi, actsOn, stepRole, hasPart, formInvoiceAmount, invoiceAmountOf, needsBankInfo } from '../data'
 
 const acctLabel = (bank, acct) => (String(acct || '').startsWith(bank || '\u0000') ? acct : [bank, acct].filter(Boolean).join(' · '))
@@ -78,7 +79,7 @@ function KV({ k, v, mono }) {
 export default function RequestDetail({ printId }) {
   const params = useParams()
   const formId = printId || params.formId
-  const { user, requests, decide, patchRequest, canCancel, cancelRequest } = useDemo()
+  const { user, requests, decide, saveOn, patchRequest, canCancel, cancelRequest } = useDemo()
   const [cancelOpen, setCancelOpen] = useState(false)
   const [cancelWhy, setCancelWhy] = useState('')
   const toast = useToast()
@@ -86,6 +87,7 @@ export default function RequestDetail({ printId }) {
   const sideRef = useStickySide()
   const [decision, setDecision] = useState(null)
   const [comment, setComment] = useState('')
+  const [saving, setSaving] = useState(false)
   const [ai, setAi] = useState({ busy: false, error: null })
   const r = requests.find((x) => x.formId === formId)
 
@@ -97,7 +99,9 @@ export default function RequestDetail({ printId }) {
         body: JSON.stringify({ formId: r.formId, form: { amount: r.amount, currency: r.currency, ...(usesLines(r.kind) && { lines: linesForAi(r) }) } }) })
       const body = await res.json().catch(() => ({ error: `AI check failed (${res.status})` }))
       if (!res.ok) throw new Error(body.error || `AI check failed (${res.status})`)
-      patchRequest(r.formId, { aiCheck: { ...body, checkedBy: user.name, ...(r.aiCheck?.pay && { pay: r.aiCheck.pay }) } })   // keep the requester's Full / Part %
+      const aiCheck = { ...body, checkedBy: user.name, ...(r.aiCheck?.pay && { pay: r.aiCheck.pay }) }   // keep the requester's Full / Part %
+      if (r.dbId) { const out = await saveOn(r.formId, 'ai-check', aiBody(aiCheck, r)); if (out.error) throw new Error(`The AI check was not saved: ${out.error}`) }
+      else patchRequest(r.formId, { aiCheck })
       setAi({ busy: false, error: null })
     } catch (e) {
       setAi({ busy: false, error: e.message })
@@ -123,9 +127,12 @@ export default function RequestDetail({ printId }) {
   // GL account: only the steps allowed in STEP_PERMISSIONS may change it (05-Dec-26: Finance only)
   const canEditGl = !!(lines && canDecide && canStep(pending.role, 'edit_gl'))
   const canEditGlSup = !!(r.kind === 'SUPPLIER' && canDecide && canStep(pending.role, 'edit_gl'))
+  // saved in the database (31-Dec-26); a request that is only in this browser: patch it here
+  const saveDb = async (what, body, done) => { const out = await saveOn(r.formId, what, body); toast(out.error ? `Not saved: ${out.error}` : done, out.error ? 'bad' : 'good') }
   const saveSupplierGl = (code) => {
     const glCode = code.trim()
     if (!glCode || glCode === r.glCode) return
+    if (r.dbId) { saveDb('gl', { glCode }, `GL changed to ${glCode}`); return }
     const original = r.glDefault || r.glCode
     const at = new Date().toISOString(), by = `${pending.approverName} (${pending.role})`
     patchRequest(r.formId, {
@@ -138,6 +145,7 @@ export default function RequestDetail({ printId }) {
     const l = lines[i]
     const glCode = code.trim()
     if (!glCode || glCode === l.glCode) return
+    if (r.dbId) { saveDb('gl', { lineNo: l.lineNo, glCode }, `Line ${i + 1}: GL changed to ${glCode}`); return }
     const original = l.glDefault || l.glCode
     const at = new Date().toISOString(), by = `${pending.approverName} (${pending.role})`
     patchRequest(r.formId, {
@@ -153,6 +161,7 @@ export default function RequestDetail({ printId }) {
   const saveBank = (i, bank, account) => {
     const x = i == null ? r : lines[i]
     const back = bank === x.bank && account === x.bankAccount          // the requester's own bank again = no Cashier choice
+    if (r.dbId) { saveDb('bank', { lineNo: i == null ? null : x.lineNo, bank, account }, back ? 'Back to the requester’s bank' : `Bank changed to ${account}`); return }
     const at = new Date().toISOString(), by = `${pending.approverName} (${pending.role})`
     const patch = back ? { cashierBank: null, cashierBankAccount: null, bankChangedBy: null, bankChangedAt: null }
       : { cashierBank: bank, cashierBankAccount: account, bankChangedBy: by, bankChangedAt: at }
@@ -162,8 +171,11 @@ export default function RequestDetail({ printId }) {
     toast(back ? 'Back to the requester’s bank' : `Bank changed to ${account}`)
   }
 
-  const confirm = () => {
-    decide(r.formId, decision === 'APPROVE', comment.trim())
+  const confirm = async () => {
+    setSaving(true)
+    const out = await decide(r.formId, decision === 'APPROVE', comment.trim())
+    setSaving(false)
+    if (out.error) { toast(`Not saved: ${out.error}`, 'bad'); setDecision(null); return }
     toast(decision === 'APPROVE' ? (isCashier ? `${r.formId} marked as paid` : `${r.formId} approved`) : `${r.formId} rejected`, decision === 'APPROVE' ? 'good' : 'bad')
     setDecision(null); setComment('')
   }
@@ -173,7 +185,7 @@ export default function RequestDetail({ printId }) {
       <div className="detail-main">
         <div className={`detail-hero tone-${k.tone}`}>
           <div className="dh-tools">
-            <button className="btn ghost sm" onClick={() => nav(-1)}><ArrowLeft size={15} />Back</button>
+            <button className="btn ghost sm" onClick={() => (window.history.state?.idx > 0 ? nav(-1) : nav(user.isApprover ? '/inbox' : '/mine'))}><ArrowLeft size={15} />Back</button>
             <button className="btn ghost sm" onClick={() => window.print()}><Printer size={15} />Print</button>
             {user.isRequester && r.requesterId === user.id && (
               <button className="btn ghost sm" onClick={() => nav(`/new?copy=${encodeURIComponent(r.formId)}`)}><Copy size={15} />Copy to new request</button>)}
@@ -353,7 +365,7 @@ export default function RequestDetail({ printId }) {
       <Modal open={!!decision} onClose={() => setDecision(null)}
         title={decision === 'APPROVE' ? `${isCashier ? 'Mark as paid' : 'Approve'} ${r.formId}?` : `Reject ${r.formId}?`}
         footer={<><button className="btn ghost" onClick={() => setDecision(null)}>Cancel</button>
-          <button className={`btn ${decision === 'APPROVE' ? 'success' : 'danger'}`} disabled={decision === 'REJECT' && !comment.trim()} onClick={confirm}>
+          <button className={`btn ${decision === 'APPROVE' ? 'success' : 'danger'}`} disabled={saving || (decision === 'REJECT' && !comment.trim())} onClick={confirm}>
             {decision === 'APPROVE' ? <Check size={16} /> : <X size={16} />}{decision === 'APPROVE' ? (isCashier ? 'Mark as paid' : 'Approve') : 'Reject'}</button></>}>
         <label className="field"><span className="field-label">{decision === 'REJECT' ? 'Reason' : 'Remarks'}{decision === 'REJECT' && <b className="req">*</b>}</span>
           <textarea className="input" rows={3} autoFocus value={comment} onChange={(e) => setComment(e.target.value)}

@@ -3,6 +3,7 @@
 // then dp.submit_request() makes the form number + dp.steps + dp.history.
 import path from 'node:path'
 import { checkPayeeBanks } from './payeeBanks.mjs'
+import { queueMail } from './mail.mjs'
 
 const REQ_ALL = ['kind', 'office', 'branch_code', 'branch_name', 'expense_for', 'expense_type', 'sub_expense', 'gl_code', 'gl_name',
   'gl_edited', 'payment_for', 'supplier_name', 'principal', 'brand', 'budget_source', 'description', 'currency', 'amount', 'amount_text',
@@ -64,6 +65,9 @@ async function writeRequest(c, p, folder) {
     const { rows } = await c.query(`${insertSql('dp.requests', REQ_COLS)} RETURNING request_id`, pick(req, REQ_COLS))
     id = Number(rows[0].request_id)
   }
+  if (p.copiedFrom) {                                       // "Copy to new request": keep where it came from (31-Dec-26)
+    await c.query('UPDATE dp.requests SET copied_from = (SELECT o.request_id FROM dp.requests o WHERE o.form_id = $2) WHERE request_id = $1', [id, String(p.copiedFrom)])
+  }
   for (const l of p.lines || []) await c.query(insertSql('dp.request_lines', LINE_COLS, ['request_id']), [id, ...pick(tidy(l), LINE_COLS)])
   for (const [i, f] of (p.files || []).entries()) {
     await c.query(`INSERT INTO dp.files (request_id, sort_order, file_group, file_name, content_type, size_bytes, storage_path, uploaded_by)
@@ -75,16 +79,18 @@ async function writeRequest(c, p, folder) {
     if (!(Number(v.invoice_total) > 0) || !(Number(v.pay_amount) > 0) || !v.invoice_no) continue
     await c.query(insertSql('dp.invoice_payments', INV_COLS, ['request_id']), [id, ...pick(v, INV_COLS)])
   }
-  if (p.aiCheck) {
-    const a = { ...p.aiCheck, result: p.aiCheck.result ? JSON.stringify(p.aiCheck.result) : null,
-      cant_read: p.aiCheck.cant_read?.length ? JSON.stringify(p.aiCheck.cant_read) : null }
-    await c.query(insertSql('dp.ai_checks', AI_COLS, ['request_id', 'checked_as', 'checked_by_email', 'checked_by_name']),
-      [id, 'REQUESTER', req.requester_email, req.requester_name, ...pick(a, AI_COLS)])
-  }
+  if (p.aiCheck) await insertAiCheck(c, id, 'REQUESTER', req.requester_email, req.requester_name, p.aiCheck)
   return id
 }
 
-async function inTx(db, fn) {
+// checkedAs: REQUESTER | APPROVER
+export async function insertAiCheck(c, id, checkedAs, email, name, ai) {
+  const a = { ...ai, result: ai?.result ? JSON.stringify(ai.result) : null, cant_read: ai?.cant_read?.length ? JSON.stringify(ai.cant_read) : null }
+  await c.query(insertSql('dp.ai_checks', AI_COLS, ['request_id', 'checked_as', 'checked_by_email', 'checked_by_name']),
+    [id, checkedAs, email, name, ...pick(a, AI_COLS)])
+}
+
+export async function inTx(db, fn) {
   const c = await db.connect()
   try {
     await c.query('BEGIN')
@@ -110,7 +116,7 @@ export const saveDraftDb = (db, p) => inTx(db, async (c) => {
 // Submit -> { dbId, formId, steps }. Any problem = nothing is kept (the draft stays as it was).
 export const submitDb = (db, p) => inTx(db, async (c) => {
   await checkPayeeBanks(c, p.request, p.lines)
-  return submitRow(c, await writeRequest(c, p, p.folder || 'new'), p.request.requester_email)
+  return submitRow(c, await writeRequest(c, p, p.folder || 'new'), p.request.requester_email, 'SUBMITTED')
 })
 
 // Edit (v1.27): back to DRAFT (dp.reopen_request checks nobody acted yet), save the changes, submit again with the same number
@@ -119,18 +125,19 @@ export const editDb = (db, p) => inTx(db, async (c) => {
   if (!id) throw new Error('This request is not in the database')
   await checkPayeeBanks(c, p.request, p.lines)
   await c.query('SELECT dp.reopen_request($1, $2, $3)', [id, p.request.requester_email, p.changes || null])
-  return submitRow(c, await writeRequest(c, p, p.folder || 'edit'), p.request.requester_email)
+  return submitRow(c, await writeRequest(c, p, p.folder || 'edit'), p.request.requester_email, 'RESUBMITTED')
 })
 
 export const cancelDb = (db, { dbId, email, reason }) =>
   db.query('SELECT dp.cancel_request($1, $2, $3) AS form_id', [Number(dbId) || 0, email, reason]).then((r) => ({ formId: r.rows[0].form_id }))
 
-async function submitRow(c, id, email) {
+async function submitRow(c, id, email, event) {
   const { rows: [{ form_id: formId }] } = await c.query('SELECT dp.submit_request($1, $2) AS form_id', [id, email])
   // the files are kept under the form number after Submit
   await c.query(`UPDATE dp.files SET storage_path = 'uploads/' || $2 || '/' || split_part(storage_path, '/', 3) WHERE request_id = $1`, [id, formId])
   const { rows } = await c.query(`SELECT step_no, role, approver_name, approver_email, temp_approver_name, status, assigned_at
                                     FROM dp.steps WHERE request_id = $1 ORDER BY step_no`, [id])
+  await queueMail(c, id, event)                             // e-mail to the first approver only (31-Dec-26)
   return { dbId: id, formId, steps: rows }
 }
 
