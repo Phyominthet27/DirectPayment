@@ -14,6 +14,7 @@ Run these in database **processapproval**, in this order (pgAdmin, DBeaver or ps
 | `01g_dp_upgrade_v130.sql` | Every database, new ones too, after the files above: supplier bank accounts (`dp.payee_banks` per supplier, `dp.payee_contacts`). Run it **before** the website that needs it. |
 | `01h_dp_upgrade_v131.sql` | Every database, new ones too, after `01f`: approve / reject (`dp.decide_step`) and email notifications (`dp.email_settings`, `dp.email_log`). Safe to run again. Run it **before** the website that needs it. |
 | `01i_dp_upgrade_v132.sql` | Every database, new ones too, after `01g` and `01h`: change history of the admin pages (`dp.admin_log`) and the rights the website needs to change the setup tables. Safe to run again. Without it the admin pages only show the data. |
+| `01j_dp_upgrade_v133.sql` | Every database, new ones too, after `01f`: the Cashier's reason for paying to another bank account (`bank_change_reason`). Safe to run again. Without it the reason is only in `dp.history`. |
 | `02_dp_starting_data.sql` | Lists, amount tiers, approvers, branches, suppliers, approval rules. Can be run again; requests are not touched. Stops when these were changed on the admin pages. |
 | `03_dp_check_routes.sql` | Read-only check: `dp.route_preview()` vs the demo's routes. The last result must say **mismatches = 0**. |
 

@@ -45,11 +45,19 @@ const fresh = async (c, id, uploads) => ({ request: (await rowsOf(c, [id], uploa
 const who = (p) => { const e = String(p?.by?.email || '').trim(); if (!e) throw new Error('Pick a user first'); return e }
 
 /* Approve / reject the waiting step (dp.decide_step), then the e-mails: next approver + requester.
+   p.banks = the Cashier's other bank accounts [{ lineNo, bank, account, reason }] (user 31-Dec-26): saved together with the
+   approval, all or nothing; with a reject they are not saved.
    TRUE at the end = no real login yet: the demo users decide for the approver and THEIR demo e-mail is recorded */
 export const decideDb = (db, uploads, p) => inTx(db, async (c) => {
   const id = idOf(p), stepNo = Number(p.stepNo) || 0
   const { rows: [{ ok }] } = await c.query(`SELECT to_regprocedure('dp.decide_step(bigint,integer,boolean,character varying,text,boolean)') IS NOT NULL AS ok`)
   if (!ok) throw new Error('Approvals are not set up in the database (run db/01h_dp_upgrade_v131.sql)')
+  if (p.approve === true && Array.isArray(p.banks) && p.banks.length) {
+    const { rows: [r] } = await c.query('SELECT * FROM dp.requests WHERE request_id = $1 FOR UPDATE', [id])
+    const { rows: [s] } = await c.query(`SELECT step_no FROM dp.steps WHERE request_id = $1 AND status = 'PENDING' ORDER BY step_no LIMIT 1`, [id])
+    // decided by somebody else in the meantime: dp.decide_step below says so
+    if (r?.status === 'IN_APPROVAL' && s?.step_no === stepNo) for (const b of p.banks) await changeBank(c, r, b, p)
+  }
   const { rows: [{ status }] } = await c.query('SELECT dp.decide_step($1, $2, $3, $4, $5, TRUE) AS status',
     [id, stepNo, p.approve === true, who(p), p.comment || null])
   await queueMail(c, id, status === 'IN_APPROVAL' ? 'APPROVED' : status, { stepNo, comment: String(p.comment || '').trim() })
@@ -58,12 +66,12 @@ export const decideDb = (db, uploads, p) => inTx(db, async (c) => {
 
 /* GL and Cashier's bank: dp.change_* only let the step's approver do it. The demo users act for that approver;
    the history row keeps the demo user's own e-mail. */
-async function asApprover(c, id, p, fn) {
+async function asApprover(c, id, p, fn, more = '') {
   const me = who(p)
   const { rows: [s] } = await c.query(`SELECT approver_email FROM dp.steps WHERE request_id = $1 AND status = 'PENDING'`, [id])
   const { rows: [h] } = await c.query('SELECT COALESCE(max(history_id), 0) AS last FROM dp.history WHERE request_id = $1', [id])
   await fn(s?.approver_email || '')
-  await c.query('UPDATE dp.history SET by_email = $3 WHERE request_id = $1 AND history_id > $2', [id, h.last, me])
+  await c.query('UPDATE dp.history SET by_email = $3, comment = comment || $4 WHERE request_id = $1 AND history_id > $2', [id, h.last, me, more])
 }
 
 export const changeGlDb = (db, uploads, p) => inTx(db, async (c) => {
@@ -74,23 +82,26 @@ export const changeGlDb = (db, uploads, p) => inTx(db, async (c) => {
   return fresh(c, id, uploads)
 })
 
-export const changeBankDb = (db, uploads, p) => inTx(db, async (c) => {
-  const id = idOf(p)
-  const { rows: [r] } = await c.query('SELECT * FROM dp.requests WHERE request_id = $1', [id])
-  if (!r) throw new Error('Request not found')
-  const { rows: [l] } = p.lineNo ? await c.query('SELECT * FROM dp.request_lines WHERE request_id = $1 AND line_no = $2', [id, Number(p.lineNo)]) : { rows: [r] }
-  if (!l) throw new Error(`This request has no line ${p.lineNo}`)
+// one bank change of the Cashier: b = { lineNo (null = Supplier form), bank, account, reason }, r = the request's row
+async function changeBank(c, r, b, p) {
+  const id = r.request_id, lineNo = Number(b.lineNo) || null, reason = String(b.reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 500) || null
+  const { rows: [l] } = lineNo ? await c.query('SELECT * FROM dp.request_lines WHERE request_id = $1 AND line_no = $2', [id, lineNo]) : { rows: [r] }
+  if (!l) throw new Error(`This request has no line ${b.lineNo}`)
+  if (b.bank === (l.cashier_bank || l.payee_bank) && b.account === (l.cashier_bank_account || l.payee_bank_account)) return      // as it is
+  const back = b.bank === l.payee_bank && b.account === l.payee_bank_account
   // the requester's own account again is always fine; another one must be a switched-on account of the same supplier
-  if (!(p.bank === l.payee_bank && p.account === l.payee_bank_account)) {
-    const pay = { ...l, payee_bank: p.bank, payee_bank_account: p.account }
-    try { await checkPayeeBanks(c, p.lineNo ? r : pay, p.lineNo ? [pay] : []) }
+  if (!back) {
+    const pay = { ...l, payee_bank: b.bank, payee_bank_account: b.account }
+    try { await checkPayeeBanks(c, lineNo ? r : pay, lineNo ? [pay] : []) }
     catch (e) { throw new Error(e.message.replace(/^Not ready to submit\. /, '')) }
   }
-  await asApprover(c, id, p, (email) => (p.lineNo
-    ? c.query('SELECT dp.change_line_bank($1, $2, $3, $4, $5)', [id, Number(p.lineNo), p.bank, p.account, email])
-    : c.query('SELECT dp.change_request_bank($1, $2, $3, $4)', [id, p.bank, p.account, email])))
-  return fresh(c, id, uploads)
-})
+  await asApprover(c, id, p, (email) => (lineNo
+    ? c.query('SELECT dp.change_line_bank($1, $2, $3, $4, $5)', [id, lineNo, b.bank, b.account, email])
+    : c.query('SELECT dp.change_request_bank($1, $2, $3, $4)', [id, b.bank, b.account, email])), reason ? ` · Reason: ${reason}` : '')
+  if (!('bank_change_reason' in l)) return                  // db/01j_dp_upgrade_v133.sql not run: the reason is only in the history
+  await c.query(`UPDATE ${lineNo ? 'dp.request_lines' : 'dp.requests'} SET bank_change_reason = $2 WHERE request_id = $1${lineNo ? ' AND line_no = $3' : ''}`,
+    [id, back ? null : reason, ...(lineNo ? [lineNo] : [])])
+}
 
 // the approver's "Check with AI": information only
 export const aiCheckDb = (db, uploads, p) => inTx(db, async (c) => {

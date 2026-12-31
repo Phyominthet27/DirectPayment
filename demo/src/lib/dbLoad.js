@@ -17,6 +17,7 @@ const shared = (x) => ({
   subExpense: x.sub_expense || '', currency: x.currency || 'MMK', amount: num(x.amount), amountText: x.amount_text || '', ...payMode(x),
   paymentType: x.payment_type || '', payeeName: x.payee_name || '', bank: x.payee_bank || '', bankAccount: x.payee_bank_account || '',
   cashierBank: x.cashier_bank || null, cashierBankAccount: x.cashier_bank_account || null, bankChangedBy: x.bank_changed_by || null, bankChangedAt: iso(x.bank_changed_at),
+  bankChangeReason: x.bank_change_reason || null,
   payService: x.pay_service || '', payPhone: x.pay_phone || '', description: x.description || '', principal: x.principal || '', brand: x.brand || '',
 })
 
@@ -44,7 +45,7 @@ export function fromDb({ request: r, lines, steps, files, history, ai, filesSave
 
 // -> { db: false } | { same: true } | { version, requests } | { error }
 export const dbRequests = (since) => call('/api/db/requests', { since })
-/* what an approver saves on a request: what = decide | gl | bank | ai-check -> { request } (as it is now) | { error } */
+/* what an approver saves on a request: what = decide (with the Cashier's bank changes) | gl | ai-check -> { request } (as it is now) | { error } */
 export const dbSaveOn = (what, r, user, body) => call(`/api/db/${what}`, { dbId: r.dbId, by: { name: user.name, email: user.email }, ...body })
   .catch((e) => ({ error: e.message }))
 export const aiBody = (aiCheck, r) => ({ aiCheck: aiRow(aiCheck, r.amount, r.currency) })

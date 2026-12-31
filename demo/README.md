@@ -24,6 +24,9 @@ Edit request / Cancel request (requester, before anyone acts): `dp.reopen_reques
 number) / `dp.cancel_request`.
 Since 31-Dec-26 every screen reads the requests from the database, and approve / reject / paid (`dp.decide_step`), the GL
 and bank changes and the approver's AI check are saved there (`server/dbApprovals.mjs`). Needs `db/01h_dp_upgrade_v131.sql`.
+At the Cashier step, **Change** next to a bank account picks another saved account of the same supplier, with an optional reason.
+It is saved together with **Mark as paid** (`cashier_bank`, `cashier_bank_account`, `bank_change_reason` of the line; the requester's
+own account stays), and not at all with a reject. The reason column needs `db/01j_dp_upgrade_v133.sql`.
 
 ## Admin pages
 Pick **Demo Admin** in the user list. The server refuses every admin call without the session it gives that user; for the other

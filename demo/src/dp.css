@@ -284,6 +284,9 @@
 .bank-choice small { display: block; width: 100%; font-weight: 400; }
 .bank-edit { display: grid; gap: 6px; min-width: 240px; max-width: 340px; font-weight: 400; }
 .bank-btns { display: flex; gap: 6px; }
+.bank-hint { display: block; }
+.bank-sum { display: grid; gap: 8px; margin-bottom: 12px; font-size: 13.5px; }
+.bank-sum > div { display: grid; gap: 2px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere; }
 .bank-cashier { margin-top: 6px; font-size: 12px; }
 .bank-cashier .bank-choice b { color: var(--warn); }
 /* "Left to pay" tag under the status in the request lists (15-Dec-26) */

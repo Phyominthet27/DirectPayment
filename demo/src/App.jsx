@@ -144,9 +144,10 @@ export default function App() {
   }
 
   // Approve / reject the pending step. Cashier approving = PAID. -> { error } when the database refuses
-  const decide = async (formId, approve, comment) => {
+  // banks = the Cashier's bank changes, saved together with the approval (31-Dec-26)
+  const decide = async (formId, approve, comment, banks = []) => {
     const r0 = reqRef.current.find((r) => r.formId === formId)
-    if (r0?.dbId) return saveOn(formId, 'decide', { stepNo: r0.steps.find((s) => s.status === 'PENDING')?.stepNo, approve, comment })
+    if (r0?.dbId) return saveOn(formId, 'decide', { stepNo: r0.steps.find((s) => s.status === 'PENDING')?.stepNo, approve, comment, banks })
     decideLocal(formId, approve, comment)
     return {}
   }

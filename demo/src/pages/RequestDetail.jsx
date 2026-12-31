@@ -13,34 +13,54 @@ import { KINDS, branchName, currencyName, daysSince, fmtDateTime, money, invoice
 const acctLabel = (bank, acct) => (String(acct || '').startsWith(bank || '\u0000') ? acct : [bank, acct].filter(Boolean).join(' · '))
 
 /* Cashier's bank choice (user 18-Dec-26): our account at the requester's bank may be short, so the Cashier may pay to
-   another bank account of the payee. The requester's choice stays as it was; this box shows the Cashier's. */
-function CashierBank({ x, supplier, branch, canEdit, onSave }) {
+   another bank account of the payee. The requester's choice stays as it was; this box shows the Cashier's.
+   31-Dec-26 (user): nothing is saved here. draft = { bank, account, reason } waits on this screen and is saved together with
+   the approval; the reason is optional. */
+function CashierBank({ x, supplier, branch, canEdit, saveWord, draft, onDraft }) {
   const data = usePayeeAccounts(canEdit ? supplier : '', branch)  // the supplier's own accounts, of the line's branch (30-Dec-26)
   const [edit, setEdit] = useState(false)
   const [bank, setBank] = useState('')
   const [acct, setAcct] = useState('')
-  const cur = x.cashierBankAccount || x.bankAccount
+  const [reason, setReason] = useState('')
+  const now = { bank: x.cashierBank || x.bank || '', account: x.cashierBankAccount || x.bankAccount || '' }      // as saved
+  const open = () => { const d = draft || now; setBank(d.bank); setAcct(d.account); setReason(draft?.reason || ''); setEdit(true) }
   if (edit) {
+    const { banks } = bankChoices(data)
+    const same = acct === now.account && bank === now.bank
+    const only = data.status === 'db' && banks.length === 1 && bankChoices(data, banks[0]).accts.length === 1 && banks[0] === now.bank && bankChoices(data, banks[0]).accts[0].value === now.account
     return (
       <span className="bank-edit">
-        <SearchSelect value={bank} options={bankChoices(data).banks} onChange={(b) => { setBank(b); const a = bankChoices(data, b).accts; setAcct(a.length === 1 ? a[0].value : '') }} />
+        <SearchSelect value={bank} options={banks} onChange={(b) => { setBank(b); const a = bankChoices(data, b).accts; setAcct(a.length === 1 ? a[0].value : '') }} />
         <SearchSelect value={acct} options={bankChoices(data, bank).accts} disabled={!bank} onChange={setAcct} />
         {data.status === 'error' && <span className="field-error">{data.error}</span>}
-        {data.status === 'db' && !bankChoices(data).banks.length && <span className="field-error">{noAccountText(data.all, branch)}</span>}
+        {data.status === 'db' && !banks.length && <span className="field-error">{noAccountText(data.all, branch)}</span>}
+        {only && <span className="muted small">This is the only account saved for {supplier}. An admin can add another one under Supplier banks.</span>}
+        <textarea className="input" rows={2} maxLength={500} aria-label="Reason for the bank change" placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
         <span className="bank-btns">
-          <button type="button" className="btn soft sm" disabled={!bankChoices(data, bank).accts.some((a) => a.value === acct) || (acct === cur && bank === (x.cashierBank || x.bank))} onClick={() => { onSave(bank, acct); setEdit(false) }}><Check size={14} />Save</button>
+          <button type="button" className="btn soft sm" disabled={same || !bankChoices(data, bank).accts.some((a) => a.value === acct)} onClick={() => { onDraft({ bank, account: acct, reason: reason.trim() }); setEdit(false) }}><Check size={14} />Use this account</button>
           <button type="button" className="btn ghost sm" onClick={() => setEdit(false)}><X size={14} />Cancel</button>
         </span>
+      </span>
+    )
+  }
+  if (draft) {
+    return (
+      <span className="bank-choice">
+        <b>{acctLabel(draft.bank, draft.account)}</b><span className="pill warn">Not saved yet</span>
+        {draft.reason && <small>Reason: {draft.reason}</small>}
+        <small className="muted">Saved when you click {saveWord}</small>
+        <button type="button" className="btn ghost sm" onClick={open}><Pencil size={13} />Change</button>
+        <button type="button" className="btn ghost sm" onClick={() => onDraft(null)}><X size={13} />Undo</button>
       </span>
     )
   }
   return (
     <span className="bank-choice">
       {x.cashierBank
-        ? <><b>{acctLabel(x.cashierBank, x.cashierBankAccount)}</b><small className="muted">{x.bankChangedBy} · {fmtDateTime(x.bankChangedAt)}</small></>
+        ? <><b>{acctLabel(x.cashierBank, x.cashierBankAccount)}</b>{x.bankChangeReason && <small>Reason: {x.bankChangeReason}</small>}
+            <small className="muted">{x.bankChangedBy} · {fmtDateTime(x.bankChangedAt)}</small></>
         : <span className="muted">Same as requester</span>}
-      {canEdit && <button type="button" className="btn ghost sm" onClick={() => { setBank(x.cashierBank || x.bank || ''); setAcct(cur || ''); setEdit(true) }}>
-        <Pencil size={13} />Change</button>}
+      {canEdit && <button type="button" className="btn ghost sm" onClick={open}><Pencil size={13} />Change</button>}
     </span>
   )
 }
@@ -88,6 +108,7 @@ export default function RequestDetail({ printId }) {
   const [decision, setDecision] = useState(null)
   const [comment, setComment] = useState('')
   const [saving, setSaving] = useState(false)
+  const [bankDrafts, setBankDrafts] = useState({})           // the Cashier's bank changes, not saved yet: form + line -> { bank, account, reason }
   const [ai, setAi] = useState({ busy: false, error: null })
   const r = requests.find((x) => x.formId === formId)
 
@@ -157,27 +178,36 @@ export default function RequestDetail({ printId }) {
 
   // Cashier's bank choice (18-Dec-26): only the step allowed 'edit_bank' (Cashier); i = line index, null = Supplier form
   const canEditBank = !!(canDecide && canStep(pending.role, 'edit_bank'))
-  const bankBox = (x) => !!x.bank && needsBankInfo(r.kind, r.branch, x.paymentType) && (!!x.cashierBank || canEditBank)
-  const saveBank = (i, bank, account) => {
-    const x = i == null ? r : lines[i]
-    const back = bank === x.bank && account === x.bankAccount          // the requester's own bank again = no Cashier choice
-    if (r.dbId) { saveDb('bank', { lineNo: i == null ? null : x.lineNo, bank, account }, back ? 'Back to the requester’s bank' : `Bank changed to ${account}`); return }
+  const hasBank = (x) => !!x.bank && needsBankInfo(r.kind, r.branch, x.paymentType)
+  const bankBox = (x) => hasBank(x) && (!!x.cashierBank || canEditBank)
+  const saveWord = isCashier ? 'Mark as paid' : 'Approve'
+  const draftKey = (i) => `${r.formId}#${i ?? ''}`
+  const bankProps = (x, i) => ({ x, canEdit: canEditBank, saveWord, draft: canEditBank ? bankDrafts[draftKey(i)] : null,
+    onDraft: (d) => setBankDrafts(({ [draftKey(i)]: _old, ...rest }) => (d ? { ...rest, [draftKey(i)]: d } : rest)) })
+  const bankChanges = !canEditBank ? [] : (lines ? lines.map((x, i) => ({ x, i })) : [{ x: r, i: null }])
+    .map((b) => ({ ...b, draft: bankDrafts[draftKey(b.i)] })).filter((b) => b.draft && hasBank(b.x))
+  // a request that is only in this browser: the changes go into it just before the approval
+  const saveBanksHere = () => {
     const at = new Date().toISOString(), by = `${pending.approverName} (${pending.role})`
-    const patch = back ? { cashierBank: null, cashierBankAccount: null, bankChangedBy: null, bankChangedAt: null }
-      : { cashierBank: bank, cashierBankAccount: account, bankChangedBy: by, bankChangedAt: at }
-    const comment = `${i == null ? '' : `Line ${i + 1}: `}${x.cashierBankAccount || x.bankAccount || '—'} → ${account}`
-    patchRequest(r.formId, { ...(i == null ? patch : { lines: lines.map((y, k) => (k === i ? { ...y, ...patch } : y)) }),
-      history: [...r.history, { action: 'Bank changed', by, at, comment }] })
-    toast(back ? 'Back to the requester’s bank' : `Bank changed to ${account}`)
+    const patchOf = ({ x, draft: d }) => (d.bank === x.bank && d.account === x.bankAccount          // the requester's own bank again = no Cashier choice
+      ? { cashierBank: null, cashierBankAccount: null, bankChangedBy: null, bankChangedAt: null, bankChangeReason: null }
+      : { cashierBank: d.bank, cashierBankAccount: d.account, bankChangedBy: by, bankChangedAt: at, bankChangeReason: d.reason || null })
+    patchRequest(r.formId, {
+      ...(lines ? { lines: lines.map((y, k) => { const b = bankChanges.find((z) => z.i === k); return b ? { ...y, ...patchOf(b) } : y }) } : patchOf(bankChanges[0])),
+      history: [...r.history, ...bankChanges.map(({ x, i, draft: d }) => ({ action: 'Bank changed', by, at,
+        comment: `${i == null ? '' : `Line ${i + 1}: `}${x.cashierBankAccount || x.bankAccount || '—'} → ${d.account}${d.reason ? ` · Reason: ${d.reason}` : ''}` }))],
+    })
   }
 
   const confirm = async () => {
     setSaving(true)
-    const out = await decide(r.formId, decision === 'APPROVE', comment.trim())
+    const approve = decision === 'APPROVE', changes = approve ? bankChanges : []
+    if (changes.length && !r.dbId) saveBanksHere()
+    const out = await decide(r.formId, approve, comment.trim(), changes.map(({ x, i, draft }) => ({ lineNo: i == null ? null : x.lineNo, ...draft })))
     setSaving(false)
     if (out.error) { toast(`Not saved: ${out.error}`, 'bad'); setDecision(null); return }
     toast(decision === 'APPROVE' ? (isCashier ? `${r.formId} marked as paid` : `${r.formId} approved`) : `${r.formId} rejected`, decision === 'APPROVE' ? 'good' : 'bad')
-    setDecision(null); setComment('')
+    setDecision(null); setComment(''); setBankDrafts({})
   }
 
   return (
@@ -218,7 +248,10 @@ export default function RequestDetail({ printId }) {
           )}
           {canDecide && (
             <div className="decide-bar">
-              <span><b>Waiting for you</b> · {pending.role}</span>
+              <span><b>Waiting for you</b> · {pending.role}
+                {canEditBank && (lines || [r]).some(hasBank) && <small className="muted bank-hint">{bankChanges.length
+                  ? `${bankChanges.length} bank change${bankChanges.length > 1 ? 's' : ''}, saved when you click ${saveWord}`
+                  : 'To pay to another bank account, click Change next to it below'}</small>}</span>
               <div className="grow" />
               {r.filesSaved && <button className="btn soft" disabled={ai.busy} onClick={checkFromTop}>
                 {ai.busy ? <Spinner /> : <Sparkles size={16} />}Check with AI</button>}
@@ -245,7 +278,7 @@ export default function RequestDetail({ printId }) {
             {!lines && r.payService && <><KV k="Pay service" v={r.payService} /><KV k="Pay phone no" v={r.payPhone} mono /><KV k="Payee name" v={r.payeeName} /></>}
             {!lines && (r.bank || r.bankAccountNo) && <><KV k="Payee name" v={r.payeeName} />
               <KV k="Payee's bank" v={r.bank} /><KV k="Payee's bank account" v={r.bankAccount || r.bankAccountNo} mono={!r.bankAccount} />
-              {bankBox(r) && <KV k="Cashier's bank account" v={<CashierBank x={r} supplier={r.kind === 'SUPPLIER' ? r.supplier : r.supplierName} canEdit={canEditBank} onSave={(b, a) => saveBank(null, b, a)} />} />}</>}
+              {bankBox(r) && <KV k="Cashier's bank account" v={<CashierBank {...bankProps(r, null)} supplier={r.kind === 'SUPPLIER' ? r.supplier : r.supplierName} />} />}</>}
             <KV k="Currency" v={currencyName(r.currency)} /><KV k="Amount" v={money(r.amount, r.currency)} mono />
             {hasPart(r) && <KV k="Invoice amount" v={money(formInvoiceAmount(r), r.currency)} mono />}
             <KV k="Form number" v={r.formId} mono />
@@ -283,7 +316,7 @@ export default function RequestDetail({ printId }) {
                     <div className="ln-bank">
                       <div className="kv"><span>{bankBox(l) ? "Requester's bank account" : "Payee's bank account"}</span><b>{acctLabel(l.bank, l.bankAccount)}</b></div>
                       {bankBox(l) && <div className="kv cashier"><span>Cashier's bank account</span>
-                        <b><CashierBank x={l} supplier={l.supplier} branch={l.branch} canEdit={canEditBank} onSave={(b, a) => saveBank(i, b, a)} /></b></div>}
+                        <b><CashierBank {...bankProps(l, i)} supplier={l.supplier} branch={l.branch} /></b></div>}
                     </div>
                   )}
                   {l.description && <div className="note"><MessageSquare size={15} />{l.description}</div>}
@@ -367,6 +400,14 @@ export default function RequestDetail({ printId }) {
         footer={<><button className="btn ghost" onClick={() => setDecision(null)}>Cancel</button>
           <button className={`btn ${decision === 'APPROVE' ? 'success' : 'danger'}`} disabled={saving || (decision === 'REJECT' && !comment.trim())} onClick={confirm}>
             {decision === 'APPROVE' ? <Check size={16} /> : <X size={16} />}{decision === 'APPROVE' ? (isCashier ? 'Mark as paid' : 'Approve') : 'Reject'}</button></>}>
+        {bankChanges.length > 0 && (decision === 'REJECT'
+          ? <div className="alert small bank-sum">Your bank change is not saved when you reject.</div>
+          : <div className="bank-sum"><b>Pay to another bank account</b>
+              {bankChanges.map(({ x, i, draft: d }) => (
+                <div key={i ?? 'r'}>{i != null && <span className="muted">Line {i + 1} · {x.supplier}</span>}
+                  <span>{acctLabel(x.cashierBank || x.bank, x.cashierBankAccount || x.bankAccount)} → <b>{acctLabel(d.bank, d.account)}</b></span>
+                  {d.reason && <small className="muted">Reason: {d.reason}</small>}</div>))}
+            </div>)}
         <label className="field"><span className="field-label">{decision === 'REJECT' ? 'Reason' : 'Remarks'}{decision === 'REJECT' && <b className="req">*</b>}</span>
           <textarea className="input" rows={3} autoFocus value={comment} onChange={(e) => setComment(e.target.value)}
             placeholder={decision === 'REJECT' ? 'Why is this rejected?' : 'Optional'} /></label>
