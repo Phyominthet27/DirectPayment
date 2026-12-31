@@ -490,6 +490,8 @@ export const USERS = [
   { id: 'u2', name: 'Min Thant', email: 'min.thant@demo.local', position: 'Sales Supervisor', department: 'Sub-Distribution', branch: 'MGW', isRequester: true },
   { id: 'u3', name: 'Hnin Wai', email: 'hnin.wai@demo.local', position: 'Promotion Team Leader', department: 'Market Development', branch: 'MDY', isRequester: true },
   { id: 'u4', name: 'Demo Approver', email: 'approver@demo.local', position: 'Acts as every approver', department: 'Finance', branch: 'HO', isApprover: true, actsAsAll: true },
+  // opens only the admin pages; nobody else in this list can (user, 31-Dec-26)
+  { id: 'u14', name: 'Demo Admin', email: 'admin@demo.local', position: 'Opens the admin pages', department: 'Finance', branch: 'HO', isAdmin: true },
   // one test account per approval step (user, 08-Dec-26): acts only when the waiting step has this role, whoever the real person is
   ...[['u12', 'Branch in charge'], ['u5', 'Department approver'], ['u6', 'Management'], ['u7', 'Account check'], ['u8', 'Branch account'], ['u13', 'HO account'],
     ['u9', 'AR principal check'], ['u10', 'Finance'], ['u11', 'Cashier']].map(([id, role]) => (

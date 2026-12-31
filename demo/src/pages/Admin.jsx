@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, NavLink, useLocation } from 'react-router-dom'
 import { ArrowLeft, BookText, Building2, Eye, History, KeyRound, Landmark, Layers, LogOut, Mail, Menu, RefreshCw, Route, Send, ShieldCheck, Store, Tags, UserCheck } from 'lucide-react'
 import { Empty, Modal, Segmented, Spinner, useToast } from '../components/ui'
-import { AdminCtx, adminApi as api, adminToken, keepAdminToken } from '../lib/adminApi'
+import { AdminCtx, adminApi as api, adminToken } from '../lib/adminApi'
 import { fmtDateTime } from '../data'
 import { ChangeHistory, DataPage, Limits, Permissions } from './AdminData'
 import { CheckRoute, RouteList } from './AdminRoutes'
 
 /* Admin pages (31-Dec-26): the setup data (supplier banks, routes, approvers, GL accounts ...) and the e-mail notifications.
-   Only for the admin: its own sign-in (ADMIN_PASSWORD in .env, the demo has no real login yet), and the server answers
-   nothing without it. Server: server/admin.mjs, server/masterData.mjs */
+   Only for the demo user "Demo Admin" (App.jsx); the server answers nothing without the admin session it gives that user.
+   A password is asked only when ADMIN_PASSWORD is filled in. Server: server/admin.mjs, server/masterData.mjs */
 const data = (area) => <DataPage key={area} area={area} />
 const MENU = [
   ['Payments', [
@@ -43,19 +43,20 @@ function Switch({ on, label, hint, disabled, onChange }) {
   )
 }
 
-export default function Admin() {
+export default function Admin({ onSignOut }) {
   const toast = useToast()
   const loc = useLocation()
-  const [token, setToken] = useState(adminToken)
+  const [token] = useState(adminToken)
   const [menu, setMenu] = useState(false)
   const [tab, setTab] = useState({})                     // the tab of each page
-  const signOut = useCallback(() => { keepAdminToken(''); setToken('') }, [])
+  const leave = useRef(onSignOut)
+  leave.current = onSignOut
+  const signOut = useCallback(() => leave.current(), [])
   const ctx = useMemo(() => ({ token, signOut, call: async (path, body) => {
     const out = await api(path, token, body).catch(() => ({ error: 'The server does not answer. Try again.' }))
     if (out.signIn) signOut()
     return out
   } }), [token, signOut])
-  if (!token) return <AdminLogin onToken={(t) => { keepAdminToken(t); setToken(t) }} />
 
   const at = loc.pathname.split('/')[2] || ''
   const page = PAGES.find(([k]) => k === at)
@@ -73,8 +74,7 @@ export default function Admin() {
               ...items.map(([k, label, Icon]) => <NavLink key={k} to={`/admin/${k}`} className="nav" title={label}><Icon size={18} /><span className="nav-label">{label}</span></NavLink>)])}
           </nav>
           <div className="rail-foot">
-            <NavLink to="/menu" className="nav signout"><ArrowLeft size={17} /><span className="nav-label">Back to the website</span></NavLink>
-            <button className="nav signout" onClick={() => { api('logout', token, {}).catch(() => {}); signOut() }}><LogOut size={17} /><span className="nav-label">Sign out</span></button>
+            <button className="nav signout" onClick={() => { api('logout', token, {}).catch(() => {}); signOut() }}><LogOut size={17} /><span className="nav-label">Switch user</span></button>
           </div>
         </aside>
         <div className="scrim" />
@@ -94,7 +94,7 @@ export default function Admin() {
 }
 
 const NAME = 'dp-admin-name'
-function AdminLogin({ onToken }) {
+export function AdminLogin({ onToken, onBack }) {
   const [name, setName] = useState(() => { try { return localStorage.getItem(NAME) || '' } catch { return '' } })
   const [password, setPassword] = useState('')
   const [error, setError] = useState(null)
@@ -113,7 +113,7 @@ function AdminLogin({ onToken }) {
       <header className="menu-top">
         <div className="brand"><div className="brand-mark"><ShieldCheck size={20} /></div>
           <div><div className="brand-name ink">Direct Payment</div><div className="brand-sub muted">Admin</div></div></div>
-        <div className="menu-user"><NavLink to="/menu" className="btn ghost sm"><ArrowLeft size={15} />Back to the website</NavLink></div>
+        <div className="menu-user"><button type="button" className="btn ghost sm" onClick={onBack}><ArrowLeft size={15} />Back to the users</button></div>
       </header>
       <main className="menu-main">
         <form className="card section adm-login" onSubmit={go}>

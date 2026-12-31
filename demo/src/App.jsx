@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import DemoLogin from './pages/DemoLogin'
 import MainMenu from './pages/MainMenu'
@@ -9,7 +9,8 @@ import Approvals from './pages/Approvals'
 import RequestDetail from './pages/RequestDetail'
 import HowItWorks from './pages/HowItWorks'
 import SampleRoutes from './pages/SampleRoutes'
-import Admin from './pages/Admin'
+import Admin, { AdminLogin } from './pages/Admin'
+import { adminApi, adminToken, keepAdminToken } from './lib/adminApi'
 import { dbPayload, dbSubmit, dbDeleteDraft, dbCancel, stepsFromDb } from './lib/dbSave'
 import { dbLists, dbRequests, dbSaveOn, fromDb } from './lib/dbLoad'
 import { forgetPayeeNames } from './lib/payeeBanks'
@@ -19,10 +20,10 @@ const Ctx = createContext(null)
 export const useDemo = () => useContext(Ctx)
 
 export default function App() {
-  const loc = useLocation()
   const [user, setUser] = useState(() => {
-    try { return USERS.find((u) => u.id === sessionStorage.getItem('dp-demo-user')) || null } catch { return null }
+    try { return USERS.find((u) => u.id === sessionStorage.getItem('dp-demo-user') && (!u.isAdmin || adminToken())) || null } catch { return null }
   })
+  const [askAdmin, setAskAdmin] = useState(false)         // the admin was picked and the server wants a password
   const [requests, setRequests] = useState(loadRequests)
   // the ref always holds the latest list, so several submits in a row (drafts) each get their own form number
   const reqRef = useRef(requests)
@@ -68,7 +69,7 @@ export default function App() {
     window.addEventListener('focus', ask)
     return () => { clearInterval(t); window.removeEventListener('focus', ask) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const onAdmin = loc.pathname === '/admin' || loc.pathname.startsWith('/admin/')
+  const onAdmin = !!user?.isAdmin
   const wasAdmin = useRef(onAdmin)
   useEffect(() => { if (wasAdmin.current && !onAdmin && modeRef.current !== 'local') refreshLists(); wasAdmin.current = onAdmin }, [onAdmin]) // eslint-disable-line react-hooks/exhaustive-deps
   // approve / reject, GL, Cashier's bank, AI check: saved in the database; the answer is the request as it is now
@@ -111,8 +112,17 @@ export default function App() {
     return { created, filesOk }
   }
 
-  const signIn = (u) => { setUser(u); try { sessionStorage.setItem('dp-demo-user', u.id) } catch { /* ignore */ } }
-  const signOut = () => { setUser(null); try { sessionStorage.removeItem('dp-demo-user') } catch { /* ignore */ } }
+  const enter = (u, token = '') => { keepAdminToken(token); setAskAdmin(false); setUser(u); try { sessionStorage.setItem('dp-demo-user', u.id) } catch { /* ignore */ } }
+  // the admin gets a session from the server (server/admin.mjs); the other demo users need none. -> { error } when it is refused
+  const signIn = async (u) => {
+    if (!u.isAdmin) { enter(u); return {} }
+    const out = await adminApi('login', '', { name: u.name }).catch(() => ({ error: 'The server does not answer. Try again.' }))
+    if (out.needPassword) { setAskAdmin(true); return {} }
+    if (!out.token) return { error: out.error || 'Not signed in' }
+    enter(u, out.token)
+    return {}
+  }
+  const signOut = () => { keepAdminToken(''); setUser(null); try { sessionStorage.removeItem('dp-demo-user') } catch { /* ignore */ } }
 
   // Submit a new request: number it, build its route, first step waits.
   // db = { formId, steps, dbId } when the database took it (dp.submit_request): its number and steps are used
@@ -202,7 +212,8 @@ export default function App() {
 
   const reset = () => { const list = resetRequests(); if (modeRef.current !== 'db') setAll(list); draftRef.current = []; setDrafts([]) }
 
-  if (onAdmin) return <Admin />                               // its own password, no demo user needed
+  if (onAdmin) return <Admin onSignOut={signOut} />           // only the admin; for everybody else #/admin is the main menu
+  if (askAdmin) return <AdminLogin onToken={(t) => enter(USERS.find((u) => u.isAdmin), t)} onBack={() => setAskAdmin(false)} />
   if (!user) return <DemoLogin onPick={signIn} />
   if (!mode) return <div className="page muted">Loading…</div>
 

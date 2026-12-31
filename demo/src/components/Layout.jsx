@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { CreditCard, FilePlus2, ListChecks, Inbox, Files, LayoutGrid, LogOut, Menu, Lightbulb, RotateCcw, Route, PanelLeft, ShieldCheck } from 'lucide-react'
+import { CreditCard, FilePlus2, ListChecks, Inbox, Files, LayoutGrid, LogOut, Menu, Lightbulb, RotateCcw, Route, PanelLeft } from 'lucide-react'
 import { useDemo } from '../App'
 import { actsOn } from '../data'
-import { adminToken } from '../lib/adminApi'
 
 const TITLES = {
   '/new': ['Raise', 'New direct payment'],
@@ -64,9 +63,6 @@ export default function Layout() {
           <NavLink to="/how" className="nav" title="How 5 forms become 1"><Lightbulb size={18} />{L('How 5 forms become 1')}</NavLink>
           <NavLink to="/routes" className="nav" title="Sample approval routes"><Route size={18} />{L('Sample approval routes')}</NavLink>
           {!dbOn && <button className="nav" onClick={reset} title="Reset demo data"><RotateCcw size={18} />{L('Reset demo data')}</button>}
-          {/* only while an admin is signed in here; others open the admin pages from the sign-in page, with the password */}
-          {adminToken() && <><div className="nav-group">Admin</div>
-            <NavLink to="/admin" className="nav" title="Admin pages"><ShieldCheck size={18} />{L('Admin pages')}</NavLink></>}
         </nav>
         <div className="rail-foot">
           <div className="me">

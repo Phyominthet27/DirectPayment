@@ -26,8 +26,11 @@ Since 31-Dec-26 every screen reads the requests from the database, and approve /
 and bank changes and the approver's AI check are saved there (`server/dbApprovals.mjs`). Needs `db/01h_dp_upgrade_v131.sql`.
 
 ## Admin pages
-`#/admin`, only with `ADMIN_PASSWORD` (`.env`). The server refuses every call without the admin session, and other users see no
-link. Needs `db/01i_dp_upgrade_v132.sql`; without it the pages only show the data.
+Pick **Demo Admin** in the user list. The server refuses every admin call without the session it gives that user; for the other
+users `#/admin` is only the main menu. Needs `db/01i_dp_upgrade_v132.sql`; without it the pages only show the data.
+
+**No password is asked while `ADMIN_PASSWORD` (`.env`) is empty**, so anyone who can open the website can change bank accounts and
+routes. Limit who can open it, or fill in a password (8 characters or more) and restart.
 
 | Page | What it changes |
 |---|---|
@@ -42,7 +45,7 @@ link. Needs `db/01i_dp_upgrade_v132.sql`; without it the pages only show the dat
 - The form reads these lists from the database (`POST /api/db/lists`) and picks up a change within about 30 seconds. The lists in
   `src/data.js` are only used without a database.
 - Forms already in approval keep their approvers: `dp.steps` is a copy made at submit.
-- Everybody shares one admin password; the name in the history is what the person typed at sign-in.
+- The history shows "Demo Admin" for everybody. With `ADMIN_PASSWORD` it shows the name that the person typed at sign-in.
 - Not on these pages, because the form's rules depend on them: payment types, currencies, wallet services, departments.
 - Code: `server/masterData.mjs`, `server/formLists.mjs`, `src/pages/AdminData.jsx`, `src/pages/AdminRoutes.jsx`.
 
@@ -58,8 +61,8 @@ Each email has an overview of the form (no bank account numbers) and **Open form
 
 To turn it on:
 1. Run `db/01h_dp_upgrade_v131.sql` in the database.
-2. Fill in `ADMIN_PASSWORD`, `APP_URL`, `MAIL_FROM` and one way to send (SMTP or Microsoft 365) in `.env`; restart.
-3. Open `#/admin`, type your own address as the test address, switch **Send emails** on, and submit a form.
+2. Fill in `APP_URL`, `MAIL_FROM` and one way to send (SMTP or Microsoft 365) in `.env`; restart.
+3. Pick **Demo Admin**, open **Email notifications**, type your own address as the test address, switch **Send emails** on, and submit a form.
 4. When it works, choose **The real people** there.
 
 Emails start switched off and in test mode, so the real approvers get nothing by accident. They are sent after the request is

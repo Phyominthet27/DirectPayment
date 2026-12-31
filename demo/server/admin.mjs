@@ -1,6 +1,7 @@
 // 31-Dec-26  Admin pages: e-mail notifications on / off (dp.email_settings), the list of e-mails (dp.email_log) and the setup data
 // (masterData.mjs). Everything here except the sign-in itself needs an admin session: nobody else gets an answer.
-// The website has no real login yet, so this page has its own password: ADMIN_PASSWORD in .env (8 characters or more).
+// The website has no real login yet: "Demo Admin" is picked in the user list like the other demo users (user, 31-Dec-26).
+// ADMIN_PASSWORD in .env (8 characters or more) = the admin is asked for it. Empty = no password: whoever opens the website can be the admin.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { finish, flushMail, isEmail, mailServer, mailTables, personOf } from './mail.mjs'
 import { masterData } from './masterData.mjs'
@@ -13,11 +14,14 @@ const hash = (s) => createHash('sha256').update(String(s)).digest()
 // name = who it is, for the change history (everybody shares the one admin password)
 export function adminLogin(env, password, name) {
   const real = String(env.ADMIN_PASSWORD || '')
-  if (real.length < 8) return [503, { error: 'The admin page is not set up yet: put ADMIN_PASSWORD (8 characters or more) in demo/.env and restart the website.' }]
   const now = Date.now()
-  wrong = wrong.filter((t) => now - t < 5 * 60_000)
-  if (wrong.length >= 5) return [429, { error: 'Too many wrong passwords. Please wait 5 minutes.' }]
-  if (!timingSafeEqual(hash(password ?? ''), hash(real))) { wrong.push(now); return [401, { error: 'Wrong password' }] }
+  if (real) {
+    if (real.length < 8) return [503, { error: 'ADMIN_PASSWORD in demo/.env is too short: use 8 characters or more, or leave it empty for no password. Then restart the website.' }]
+    if (!password) return [401, { error: 'Type the admin password', needPassword: true }]
+    wrong = wrong.filter((t) => now - t < 5 * 60_000)
+    if (wrong.length >= 5) return [429, { error: 'Too many wrong passwords. Please wait 5 minutes.' }]
+    if (!timingSafeEqual(hash(password), hash(real))) { wrong.push(now); return [401, { error: 'Wrong password' }] }
+  }
   for (const [t, s] of sessions) if (s.end < now) sessions.delete(t)
   const token = randomBytes(32).toString('hex')
   sessions.set(token, { end: now + HOURS * 3600_000, name: String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 100) })
